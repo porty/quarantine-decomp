@@ -39,13 +39,33 @@ Camera default_camera(const Level& level) {
     return c;
 }
 
-CityViewer::CityViewer(const GameData& data, int city) : data_(data) { load_city(city); }
+CityViewer::CityViewer(const GameData& data, int city)
+    : data_(data), enemy_(parse_enemy_enc(data.read("enemy.enc"))) {
+    load_city(city);
+}
 
 void CityViewer::load_city(int city) {
+    objects_.reset();
+    art_.reset();
     renderer_.reset();
     level_ = std::make_unique<Level>(Level::load(data_, city));
     renderer_ = std::make_unique<Renderer>(*level_);
+    art_ = std::make_unique<ActorArt>(data_, enemy_, city);
+    objects_ = std::make_unique<ObjectSystem>(*level_, enemy_, *art_);
     camera_ = default_camera(*level_);
+    accumulator_ = 0;
+}
+
+// The free camera stands in for the cab: traffic spawns around it and
+// reacts to it.
+CabState CityViewer::cab_state() const {
+    CabState c;
+    c.x = static_cast<int>(std::floor(camera_.x));
+    c.y = static_cast<int>(std::floor(camera_.y));
+    c.z = static_cast<int>(std::floor(camera_.z));
+    c.heading16 = c.view_heading16 = static_cast<int>(std::lround(camera_.heading * 16.0)) % 0x1680;
+    c.anim_tick = tick_ == 0;
+    return c;
 }
 
 void CityViewer::key_down(Key key) {
@@ -74,18 +94,31 @@ void CityViewer::update(const KeyState& keys, double dt) {
     renderer_->advance(dt);
     if (keys.held(Key::R)) camera_.z -= speed;
     if (keys.held(Key::F)) camera_.z += speed;
+
+    accumulator_ += dt;
+    const double step = 1.0 / 38.0;
+    while (accumulator_ >= step) {
+        accumulator_ -= step;
+        objects_->spawn_dispatch(cab_state());
+        tick_ = tick_ == 0 ? 2 : tick_ - 1;  // the 12 Hz divider of player_think (fps_mul[1] = 2)
+        objects_->run_street_pool(cab_state());
+        objects_->end_frame();
+    }
+    objects_->take_sounds();
 }
 
 void CityViewer::render(Indexed8& screen, Palette& palette) {
     palette = level_->palette;
-    renderer_->render(camera_, screen);
+    // The draw list holds the views for the last step's camera; refresh them for this frame.
+    objects_->draw_for_viewer(cab_state());
+    renderer_->render(camera_, screen, &objects_->draw_list());
 }
 
 std::string CityViewer::caption() const {
     char buf[160];
-    std::snprintf(buf, sizeof buf, "%s  x %.0f y %.0f z %.0f  heading %.0f  cells %d  items %zu",
+    std::snprintf(buf, sizeof buf, "%s  x %.0f y %.0f z %.0f  heading %.0f  cells %d  items %zu  cars %d",
                   city_name(level_->city), camera_.x, camera_.y, camera_.z, camera_.heading,
-                  renderer_->cells_drawn(), renderer_->items_drawn());
+                  renderer_->cells_drawn(), renderer_->items_drawn(), objects_->count_vehicles());
     return buf;
 }
 
