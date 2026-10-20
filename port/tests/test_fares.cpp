@@ -489,3 +489,92 @@ TEST("headless missions: a PACKAGE delivery and a GANG JOB") {
     CHECK_EQ(g.cash, cash + 1000);
     CHECK_EQ(g.mission_progress, 4);
 }
+
+TEST("headless missions: a BOMB JOB thrown over the target leaves rubble") {
+    auto data = open_data();
+    q::DriveScene s(*data, 1);
+    s.new_game(1);
+    q::GameState& g = s.game();
+    q::DriveInput idle;
+    // DOWNTOWN CORE m2: the bomb for the cell (11, 38).
+    g.mission_progress = 2;
+    g.fares_until_mission = -1;
+    int sx = 0, sy = 0;
+    CHECK(hail_and_board(s, sx, sy));
+    CHECK_EQ(g.mission_type, 5);
+    CHECK_EQ(g.passenger_sprite_idx, 2);  // the bomb
+    s.map()->key_down(q::Key::Y);
+    run_map_until_closed(s);
+    s.simulate(idle, 1);
+    CHECK_EQ(g.mission_state, 3);
+    CHECK(!g.package_tossed);
+    s.player().spawn(11 * 512 + 256, 38 * 512 + 256, 0);
+    s.simulate(idle, 2);
+    q::DriveInput e;
+    e.eject = true;
+    s.simulate(e, 1);
+    CHECK(g.package_tossed);
+    CHECK_EQ(g.ticker.id, 6);  // PACKAGE EJECTED.
+    s.simulate(idle, 2);
+    CHECK_EQ(g.drop_cell_x, 11);
+    CHECK_EQ(g.drop_cell_y, 38);
+    CHECK_EQ(g.mission_state, 99);
+    CHECK_EQ(g.drop_result, 2);
+    for (int i = 0; i < 400 && !s.map(); ++i) s.simulate(idle, 1);
+    CHECK_EQ(s.level().map.at(11, 38).block(), 0x7f);  // the rect became rubble
+    CHECK_EQ(g.rubble.size(), 1u);
+    CHECK(s.map() != nullptr);
+    run_map_until_closed(s);
+    CHECK_EQ(g.mission_progress, 3);
+    CHECK_EQ(g.missions_completed, 1);
+}
+
+TEST("headless missions: the PARKLANDS mobs, toilets and the hover boss start and end") {
+    auto data = open_data();
+    q::DriveScene s(*data, 2);
+    s.new_game(2);
+    q::GameState& g = s.game();
+    q::DriveInput idle;
+    auto missil = data->read("missil2.img");
+    struct Case { int rec, type, setup, state, count; };
+    const Case cases[] = {{0, 6, -6, 6, 30}, {4, 13, -11, 10, 40}, {5, 12, -8, 8, 30}, {7, 9, -9, 9, 15}, {6, 8, -5, 5, 1}};
+    for (const Case& c : cases) {
+        g.missil = q::parse_missil(missil, c.rec);
+        g.mission_type = c.type;
+        g.passenger = true;
+        g.target_x = ((g.missil.x1() + g.missil.x2()) >> 1) * 512 + 256;
+        g.target_y = ((g.missil.y1() + g.missil.y2()) >> 1) * 512 + 256;
+        g.mission_state = c.setup;
+        s.player().spawn(g.target_x, g.target_y + 3 * 512, 0);
+        s.simulate(idle, 1);
+        CHECK_EQ(g.mission_state, c.state);
+        CHECK_EQ(g.mission_count, c.count);
+        CHECK_EQ(g.target_kind, 2);
+        s.simulate(idle, 120);
+        int flagged = 0;
+        for (int i = 0; i < q::ObjectSystem::kPoolSize; ++i) {
+            q::GameObject& o = s.objects().obj(q::ObjectSystem::kPoolFirst + i);
+            if (o.state != 0 && (o.mission != 0 || o.type == 11)) {
+                ++flagged;
+                o.hp = 0;  // shot dead
+            }
+        }
+        CHECK(flagged > 0);
+        if (c.type == 8) {  // the boss blows up and the job completes
+            s.simulate(idle, 4);
+            CHECK_EQ(g.mission_count, 0);
+            s.simulate(idle, 1);
+            CHECK_EQ(g.mission_state, 99);
+        }
+        // End the job by its clock (a silent abort) to start the next one.
+        g.clock_min = 0;
+        g.clock_sec = 0;
+        for (int i = 0; i < 80 && g.mission_state != 0; ++i) s.simulate(idle, 1);
+        if (s.map()) {
+            s.map()->key_down(q::Key::Space);
+            run_map_until_closed(s);
+        }
+        CHECK_EQ(g.mission_state, 0);
+        s.simulate(idle, 200);  // the spawners stop, the flags clear
+    }
+}

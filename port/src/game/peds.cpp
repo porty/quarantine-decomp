@@ -1322,7 +1322,7 @@ PedHitResult ObjectSystem::player_hit_ped(int slot, const CabState& cab) {
     GameObject& o = obj(slot);
     PedHitResult r;
     if (o.type == 11) {
-        r.knockback = o.hp > 0;  // TODO(missions): player_hit_knockback 0x142c8 (mass +0x68)
+        r.knockback = o.hp > 0;  // player_hit_knockback 0x142c8 (Player::hit_knockback)
         return r;
     }
     if (o.type == 1 || o.type == 2) return r;

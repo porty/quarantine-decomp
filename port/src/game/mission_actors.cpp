@@ -333,8 +333,29 @@ void ObjectSystem::toilet_think(int slot, const CabState& cab) {
         draw_single(toilet_bank(), 0, o.x, o.y, o.z, 512, -1);
         return;
     }
-    // TODO(missions): toilet_eject_ped 0x1eca0 for the last mission toilet (a
-    // ped flung out behind the cab).
+    if (o.mission && o.frame == 0 && game_->mission_count == 1) {  // toilet_eject_ped 0x1eca0: the last one has a guest
+        const int s = street_pool_alloc(0, kPoolSize);
+        if (s != -1) {
+            GameObject& p = obj(s);
+            p.think = Think::Ped;
+            p.cls = 4;
+            p.hp = 0;
+            p.size = 0x180;
+            p.type = 2;
+            p.state = 5;  // flung out
+            p.radius = 0;
+            p.z = o.z - 8;
+            p.x = o.x;
+            p.y = o.y;
+            p.variant = -fps_mul(7);  // vz
+            p.hit_cause = 0;
+            p.tint = -1;
+            p.speed = (cab.speed >> 3) + 40;
+            const int h = cab.heading16 >> 4;
+            p.heading = h + 180 > 359 ? h - 180 : h + 180;
+            ped_scream(p);
+        }
+    }
     move_polar(o, cab.heading16, o.speed);  // the cab's current heading (word 0x8ec90)
     draw_single(toilet_bank(), o.frame, o.x, o.y, o.z, 512, -1);
     if (cab.anim_tick) ++o.frame;
