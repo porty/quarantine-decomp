@@ -1973,6 +1973,19 @@ from the pointer table 0x8bf36 (44 entries). Missing files leave the entry empty
 | cockpit_hud_spec §4 | `sub_297bc → 0x296ac` is the SHOCKER (roof gun L4), not a generic big blast. |
 | engine.md §4 | `0x915b8` is 6 entries, not 5; entry 5 is the Space special (front MG). |
 
+**Found while porting (checked against the disassembly):**
+
+| item | finding |
+|---|---|
+| §2.3 table | The OBLITERATOR's bombs become `explosion_think` on landing (0x28720), as §1.6.3 says; the table's "_b" is wrong. |
+| actors_spec §6.3 molotov | Its terminal vz is fps_mul[**12**] (0x8f7a8), as §3.10 says, not fps_mul[10]. |
+| §3.3 rear type 1 | `enemy_rear_fire` sets +0x64 = 5 and then calls `enemy_attack_done`, which clears it: rear type 1 never starts the rear burst. Only `enemy_rear_gun_trigger` (type 1 vehicles) does. |
+| §3.4 front burst | Mount rows for vehicle types ≥ 6 come from unrelated data (distances like 587588); the port uses type 0's mounts. |
+| §3.6 turret vehicle | It turns its turret through the vehicle's working copies, so `actor_turn_toward` also re-quantises the vehicle's lane_dir (+0x4a) when the turret reaches its target. |
+| §1.4 SHOTGUN | `weapon_set_cooldown` sets the ammo flash to 14, then the shotgun overwrites it with 1: the red digits show for one frame. |
+| §2.6 | `puff_spawn_beside_obj` reads +0x4a as an a16 angle (no ×16). |
+| naming | 0x4f3b4/0x4f1fc are the trigger-zone **missile guns** (actors_spec "wallgun"); this spec's "wall gun" 0x4e0c8 (set up by 0x4e2e0) is a different, tracer-firing object with no known creator. |
+
 **Port checklist (GUESS items to decide):**
 - the SHOCKER spawn BX bug;
 - out-of-map flight for FISSION BOY;
@@ -1983,3 +1996,9 @@ from the pointer table 0x8bf36 (44 entries). Missing files leave the entry empty
   and 0);
 - CITYGUN frames 1..15;
 - the uninitialised ECX in the turret.
+
+The port's choices: the SHOCKER tests the spawn result; FISSION BOY bolts end at the map edge; GROUND ROUND
+looks ahead fps_div(512) by the table's formula (219); EFFECTS frame 31 is skipped; the +v wall-sweep quirk
+is kept; spawned records are zeroed (no tint, the documented r/h, +0x70 = 0; the snake bite children get
+r = 20, h = 8), which also rules out the "silent reused slot" 0x291 quirk; CITYGUN is drawn with frame 0
+(turrets have one view); the tracking turret (kind 4) is never placed by any city, so it is not ported.

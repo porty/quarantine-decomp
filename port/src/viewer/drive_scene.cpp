@@ -171,12 +171,17 @@ void DriveScene::leave() {
 }
 
 std::string DriveScene::caption() const {
-    char buf[200];
+    char buf[260];
     Camera c = player_->camera();
-    std::snprintf(buf, sizeof buf, "%s  speed %d  steer %d  hull %d  nitro %d  x %.0f y %.0f z %.0f  cars %d  peds %d  %s",
-                  city_name(level_->city), player_->speed(), player_->steer(), player_->hull(),
-                  player_->nitro_count(), c.x, c.y, c.z, objects_->count_vehicles(), objects_->count_peds(),
-                  status_.c_str());
+    const Inventory& inv = objects_->weapons().inv;
+    const int w = inv.current;
+    std::snprintf(buf, sizeof buf,
+                  "%s  speed %d  hull %d  nitro %d  x %.0f y %.0f z %.0f  cars %d  peds %d  weapon %d.%d ammo %d  mg %d  "
+                  "shots %d  %s",
+                  city_name(level_->city), player_->speed(), player_->hull(), player_->nitro_count(), c.x, c.y, c.z,
+                  objects_->count_vehicles(), objects_->count_peds(), w, w >= 0 ? inv.level[static_cast<size_t>(w)] : 0,
+                  w >= 0 ? inv.ammo[static_cast<size_t>(w)] : 0, inv.ammo[Inventory::kSpecial],
+                  objects_->count_projectiles(), status_.c_str());
     return buf;
 }
 
