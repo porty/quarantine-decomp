@@ -426,3 +426,66 @@ TEST("headless: the exit terminal, the SCITY tunnel and the next zone") {
     CHECK_EQ(cab.x >> 9, 15);  // the zone's start cell
     CHECK_EQ(cab.y >> 9, 45);
 }
+
+TEST("headless missions: a PACKAGE delivery and a GANG JOB") {
+    auto data = open_data();
+    q::DriveScene s(*data, 1);
+    s.new_game(1);
+    q::GameState& g = s.game();
+    q::DriveInput idle;
+    const int w = s.level().map.width;
+    // The 4th hail of a zone is the first mission (DOWNTOWN CORE m0: a PACKAGE to (118, 13)).
+    g.fares_until_mission = -1;
+    int sx = 0, sy = 0;
+    CHECK(hail_and_board(s, sx, sy));
+    CHECK_EQ(g.fare_selector, -1);
+    CHECK_EQ(g.mission_type, 7);
+    CHECK_EQ(g.fares_field, 60);
+    CHECK_EQ(g.fare_dest_cell, 13 * w + 118);
+    s.map()->key_down(q::Key::Y);
+    run_map_until_closed(s);
+    s.simulate(idle, 1);
+    CHECK_EQ(g.mission_state, 7);
+    CHECK_EQ(g.target_label, 7);
+    s.player().spawn(118 * 512 + 256, 13 * 512 + 256, 0);
+    for (int i = 0; i < 5 && !s.map(); ++i) s.simulate(idle, 1);
+    CHECK(s.map() != nullptr);
+    CHECK_EQ(g.map_dialog_state, 3);
+    run_map_until_closed(s);
+    CHECK_EQ(g.mission_progress, 1);
+    CHECK_EQ(g.missions_completed, 1);
+    CHECK_EQ(g.fares_until_mission, 0);
+
+    // DOWNTOWN CORE m3: a GANG JOB of three vehicles.
+    g.mission_progress = 3;
+    g.fares_until_mission = -1;
+    CHECK(hail_and_board(s, sx, sy, 1));
+    CHECK_EQ(g.mission_type, 3);
+    CHECK_EQ(g.fare_value, 1000);  // the MISSIL payment, not the distance
+    s.map()->key_down(q::Key::Y);
+    run_map_until_closed(s);
+    CHECK_EQ(g.ticker.id, 10);  // ENEMIES LEFT
+    for (int i = 0; i < 400 && g.mission_state != 1; ++i) s.simulate(idle, 1);
+    CHECK_EQ(g.mission_state, 1);
+    CHECK_EQ(g.mission_count, 3);
+    int gang = 0;
+    for (int i = 0; i < q::ObjectSystem::kPoolSize; ++i) {
+        const int slot = q::ObjectSystem::kPoolFirst + i;
+        if (s.objects().obj(slot).mission == 2) {
+            ++gang;
+            s.objects().enemy_destroy(slot, s.player().cab_state());
+        }
+    }
+    CHECK_EQ(gang, 3);
+    CHECK_EQ(g.mission_count, 0);
+    s.simulate(idle, 1);
+    CHECK_EQ(g.mission_state, 99);
+    CHECK_EQ(g.ticker.id, 5);  // MISSION COMPLETED
+    for (int i = 0; i < 300 && !s.map(); ++i) s.simulate(idle, 1);
+    CHECK(s.map() != nullptr);
+    CHECK_EQ(g.map_dialog_state, 3);  // fare time left: success
+    const int cash = g.cash;
+    run_map_until_closed(s);
+    CHECK_EQ(g.cash, cash + 1000);
+    CHECK_EQ(g.mission_progress, 4);
+}

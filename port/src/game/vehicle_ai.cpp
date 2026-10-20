@@ -445,7 +445,7 @@ bool ObjectSystem::in_lane(const GameObject& o) const {
 void ObjectSystem::straight_road_checks(GameObject& o) {  // 0x1a228
     const VehicleCtx& c = ctx_;
     if (o.mission == 2) return;
-    // TODO(missions): mission flag 1 (the HIT CAR) calls 0x16dd4 here.
+    // (mission flag 1, the HIT CAR, calls 0x16dd4 here: an empty function)
     if (c.kc_lanes || c.c0_lanes) {
         int d;
         if (c.kc_lanes) {
@@ -654,7 +654,7 @@ void ObjectSystem::set_goal(GameObject& o, int mode) {
 
 void ObjectSystem::set_target_speed(GameObject& o, int v) {  // 0x19ea8; 1000 = cruise
     const int cruise = group_of(o).speed;
-    if (v >= cruise + 16) o.target_speed = cruise;  // (mission vehicles: word 0xa91d2)
+    if (v >= cruise + 16) o.target_speed = o.mission ? game_->mission_speed : cruise;  // mission vehicles: word 0xa91d2
     else o.target_speed = v;
 }
 

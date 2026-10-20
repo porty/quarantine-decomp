@@ -72,7 +72,7 @@ Indexed8 build_porthole_portrait(BodaArt& boda, const PassengerLook& look, const
 // Entry (§2.1)
 
 MapScreen::MapScreen(const GameData& data, FareSystem& fares, BodaArt& boda, const CabState& cab, int mode)
-    : data_(data), fares_(fares), game_(fares.game()), boda_(boda), cab_(cab), mode_(mode) {
+    : fares_(fares), game_(fares.game()), boda_(boda), cab_(cab), mode_(mode) {
     result_ = fares_.map_enter(mode, cab);
     // KEMOMAP1..4: the quadrants of the 640x400 picture (all four set the palette).
     for (int q = 0; q < 4; ++q) {
@@ -436,10 +436,10 @@ void MapScreen::step() {
         fares_.map_execute_answer();
         redraw_ = 1;
     }
-    if (g.screen_request == 0) leave();
+    if (g.screen_request == 0) close();
 }
 
-void MapScreen::leave() {
+void MapScreen::close() {
     fares_.map_leave();
     done_ = true;
 }

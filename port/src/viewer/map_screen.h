@@ -71,11 +71,10 @@ private:
     void draw_panel();          // map_draw_panel 0x523ac
     void scroll_to(int px, int py);  // map_scroll_to 0x4fc48
     void draw_passenger();      // the portrait and the PACK picture at entry (§1.9)
-    void leave();               // §2.6
+    void close();               // §2.6
     int map_x(int world_x) const;  // world / 256 + the district offset
     int map_y(int world_y) const;
 
-    const GameData& data_;
     FareSystem& fares_;
     GameState& game_;
     BodaArt& boda_;
