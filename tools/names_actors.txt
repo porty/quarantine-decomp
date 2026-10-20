@@ -1,0 +1,181 @@
+# Actor names (notes/actors_spec.md): object system, spawning, vehicles/traffic, enemies, pedestrians, street objects.
+# Addresses already named in another tools/names_*.txt are left out (see actors_spec.md §8.2 for the cross-reference).
+15130 veh_velocity_and_walls         # heading*speed + knock -> +0x10/+0x12; 50-unit probe sweep; wall -> st 8 / destroy
+15564 veh_knock_spin_decay           # +0x58 -= fps_div[128]; hdg += (s8)+0x21, spin -= 2
+15908 veh_look_ahead_vehicles        # car in front (player-view rotated!): u-turn / fire / overtake latch 0x84288
+15b2c veh_lane_clear                 # no class-3 vehicle in slots 0..9 within |lat|<128,|dep|<96
+162b0 veh_junction_execute           # jphase 1: straight or turn when in_turn_window
+16314 veh_u_turn                     # thdg = lane_dir+180, st 5, tsign +-2
+16450 veh_state_turning              # st 5: brake, turn at rate T[0x8428c] / 20, -> st 2
+164f0 veh_in_turn_window             # |lane coord of new dir - (176|336)| < w
+16770 veh_junction4_decide           # 4-way: 50% pick turn / 50% stop (st 6)
+16a50 veh_turn_step_neg              # hdg -= fps_div[r], clamp at target
+16aa8 veh_turn_step_pos              # hdg += fps_div[r], clamp at target
+16b85 veh_route_to_goal_cell         # unused: turn toward +0x74/+0x78 cell at junction
+16f38 enemy_spawn_pick_dir           # ambient vehicle: walk direction (ret) + one-way desired heading 0x93822; RR counter = low word 0x937ba
+171f8 enemy_spawn_place_lane         # (dir) lane/heading placement of new ambient vehicle (+0x14 lane, +0x4a/+0x52/+0x54 heading)
+174ec enemy_clear_motion_fields      # zero +0x10 +0x12 +0x22b +0x2c +0x2e +0x30 +0x36..+0x3c +0x44b +0x4c +0x50 +0x56 +0x58 +0x60 +0x62 +0x64
+177ac tagspawn_vehicle_parked        # map tag 34: group 0x842c6[city], variant 3, state 14, centre of cell, heading from 0x842b2 by road type
+1788c tagspawn_vehicle_wreck         # map tag 33: group 0, state 3 with explosion frame 0xc = burning wreck, random pos in cell
+17920 tagspawn_vehicle_random        # map tag 35: group 0x842d0[city][rand&1], variant rand%4, state 11, random heading
+18bbc vehicle_draw_turret_t17        # type 17 second pass: TARGSPR2 view from heading +0x34
+18dfc veh_drive_road                 # st 2: dispatch on COLLDAT road type (table 0x18db8)
+19010 veh_speed_controller           # spd -> +0x4e using group accel/decel (0x8ee44/46)
+190ac veh_turn_brake                 # spd > 8: spd -= 4
+190cc veh_lane_keep                  # (tol, step): lane lines 176/336, +0x14 override, centre-line blocks
+194ec veh_in_lane                    # within +-16 of lane line
+19834 veh_lane_change_kc             # KCITY multi-lane random lane change
+1998c veh_lane_change_c0             # CITY multi-lane random lane change
+19a34 veh_uturn_if_in_lane          
+19a48 veh_state_knocked              # st 8 -> 17 (flying: 22)
+19ac8 veh_state_recover              # st 17: turn to centre, then st 2
+19b6c veh_recover_setup             
+19ccc veh_resume_route              
+19dac veh_reverse_check              # facing near cell edge -> target -8
+19ea8 veh_set_target_speed           # v < speed+16 ? v : cruise (group speed / 0xa91d2 mission)
+1a078 veh_z_follow                   # vmode 0: z +-1 toward floor+hover-25
+1a1c0 veh_state_backoff              # st 19
+1a228 veh_straight_road_checks       # one-way blocks, wrong axis, dead end -> u-turn
+1a374 oneway_flags_update            # cur_block_id: KCITY blocks 0x39-0x41,0x55-0x57,0x72,0x73 -> 0x93842=1; CITY 0x27-0x2c -> 0x8e798=1
+1a3f8 oneway_dir_kcity               # 90 for blocks 39,3b,3d,3f,41,55,57,73 else 270
+1a44c oneway_dir_city                # 270 for blocks 27,29,2b,32 else 90
+1a488 veh_lane_dodge                
+1a59c veh_attack_dodge              
+1a750 veh_horn                       # sound 15
+1aa84 veh_tail_align_x              
+1ab08 veh_open_area_drive            # road 12/14/17
+1abc4 veh_state_falling              # st 13
+1ac80 veh_state_sinking              # st 23 (road 16)
+1b7ec ped_walker                     # type 8: wander/road walk, dodge, throw (st3), shoot (st2), pause (st4/5), doomed (st6)
+1bdb0 ped_road_walk                  # type 8 outside city 2: COLLDAT road rules, turn-around probe, wander turns
+1c0dc ped_draw_walk                  # 8-view walk draw: view=(h-bearing+11)/45, phase table 0x857f8, parts 0x85778
+1c25c ped_pavement_walker            # type 7: pavement-line following, street crossing, own draw (parts 0x857b8)
+1c910 ped_stander                    # type 4: draws pose 0x85678[+0x34]
+1c9dc ped_should_despawn             # >5 cells from cab (type 11 / mission peds exempt)
+1ca64 ped_manhole_draw               # draws 0x856b8[n] (2 parts when n==7)
+1caec ped_manhole_thrower            # type 3: hidden/rise/fire(0x22b2c)/laugh(snd 11)/sink
+1cf38 ped_faller_draw                # draws 0x85768[n]
+1cf9c ped_faller                     # type 6: wait, fall to ground-20, land seq, -> type 8
+1d1bc ped_dropper_gen_think          # tag 40 generator: every 31 frames spawn type 6 at z=-100
+1d2b0 ped_dropper_gen_init           # tag 40 spawner
+1d318 ped_jumper_gen_think           # tag 37 generator: spawn falling type 6 (jumps up) when cab near
+1d474 ped_jumper_gen_init            # tag 37 spawner (z=-60)
+1d514 ped_gunman_draw                # draws 0x856e4[n] (2 parts when n==1)
+1d588 ped_gunman                     # type 5 (and type 8 state 2): fire sequence dword 0x85890, shots via 0x22b2c
+1df04 ped_spawn_corpse               # tags 31/32: type 1 (v0 twitching, v1 still)
+1df98 ped_spawn_manhole              # tag 41: type 3 near cell centre
+1e020 ped_spawn_walker               # tags 42/45 + ambient: type 8
+1e068 ped_walker_setup               # heading=q4(cab)+50+rand, speeds 6..9, pos +128..383
+1e1a8 ped_spawn_pavement_walker      # ambient: type 7 speed 3
+1e210 ped_place_on_pavement          # road 1/2: put on P_lo/P_hi line facing along the road
+1e430 ped_spawn_stander              # tag 43 + ambient: type 4, pose rand%10, tint -1..4
+1e4c0 ped_spawn_gunman               # tag 36: type 5
+1e540 ped_spawn_gunman_group         # unused: 3 type-5 peds via 0x25700
+1e6a4 ped_spawn_lurker               # tag 44: type 9
+1ef70 ped_lurker                     # type 9: waits for cab close, throws once
+1f2bc ped_maybe_cross                # type 7: 1/128 per frame start crossing (state 2)
+1f33c ped_cross_target               # picks crossing heading and target pavement line (+0x30)
+1f45c ped_cross_arrived              # |mod - +0x30| < 4
+1fbc8 ped_wander_turn                # diagonal step-off toward road centre (+0x5a, +0x58)
+1fdb8 ped_dodge                      # in carriageway: turn 45..89 toward nearer kerb
+1ffa4 ped_kerb_check                 # undo pending turn at far kerb / off straight roads
+200c4 ped_undo_turn                  # heading -= +0x5a; +0x58 = 60..79
+201e8 ped_pavement_bounds            # P_lo/P_hi/K_lo/K_hi (0x9383e/0x93828/0x93832/0x9384e) by block id
+2027c ped_mission_steer              # mission peds: turn toward desired, flee when visible, re-target
+2030c ped_flee_if_visible           
+2034c ped_in_view                    # |vx|<=139 && 9<=vz<=599
+203b8 ped_bomber                     # type 12
+206b8 ped_get_up                     # type 13 -> type 8
+20830 ped_fall_ledge                 # type 14
+2096c ped_sink                       # type 15 (never assigned)
+25700 obj_place_in_lane              # (slot, v): v0 cell centre; v1/v2 lanes x/y 156/356 by COLLDAT type (table 0x8614c)
+257cc obj_place_offset3              # (v): cur x,y += lane_off[v+3]
+25a3c road_walk_cells                # (dir, steps) follow COLLDAT roads from the cab -> 0x9330c/0x93308, 0 ok / -1 fail
+26854 road_ahead_ok                  # drivable(COLLDAT) at pos + lane_dir*fps_div[224]
+269c8 obj_near_cab_box               # (r): |dx|,|dy| < r around cab and z >= -25
+26b58 vehicle_box_overlap_any        # (self, x, y, w, h) street vehicles (+0x24==3, +0x48!=0) box test -> slot / -1
+43d0c rect_overlap                   # (x1,w1,y1,h1, x2,w2,y2,h2) closed-interval box overlap
+43d70 obj_overlap                    # AABB of two objects (+0x3e xy, +0x42 z)
+46ae0 actor_set_goal                 # +0x72 mode, +0x74/+0x78 point
+46dac ped_outside_area               # cell outside mission rect 0x93900..0x938fc
+489dc veh_dying_spin                
+48cd4 tagspawn_hover_flyer           # map tag 48: group 5, state 22, z=-120, parked, tint 2
+49100 fly_height                    
+49158 fly_circle                    
+49228 fly_away                      
+493d4 fly_crash_dive                
+4947c fly_climb_approach            
+49894 tagspawn_blimp                 # map tag 38: group 0x8b4ec[city], state 22, z=-220, size 0x400, tint 5
+4ceec tag_barrel_init                # tags 4-6
+4dd90 launcher_think                 # invisible; fires 0x21ff0 every fps_mul[30]
+4df6c tag_launcher_init              # tags 51, 55
+4e67c spikes_hit                     # class 8: dmg 4 when phase == 4, cooldown 10
+4e6d4 spikes_think                   # SPIKE composite by phase 0x930c0/0x930c2[+0x36]
+4e780 tag_spikes_init                # tags 13-18 (negative variant = phase B)
+4e7f4 spikes_setup                   # class 8, z 16, r 10, h 10, hp 1000
+4e870 tag_spikes2_init               # tags 21-22
+4e8bc tag_spikes3_init               # tags 27-28 (full width)
+4e918 tag_barrels2_init              # tag 20
+4e944 tag_discs2_init                # tag 19
+4e970 tag_balloons2_init             # tag 23
+4e99c tag_hangbombs2_init            # tag 24
+4e9c8 tag_spikes_disc_init           # tags 29-30 (phases table 0x8c66c/0x8c670)
+4ea2c tag_disc_spike_disc_init       # tags 25-26
+4ea70 tag_combo_unused               # unreferenced
+4eaa4 extra_spikes_spawn             # (lane, phase) street_pool_alloc(5,20)
+4eb1c extra_barrel_spawn             # (lane)
+4eb8c extra_disc_spawn               # (lane)
+4ebfc extra_balloon_spawn            # (lane)
+4ec6c extra_hangbomb_spawn           # (lane)
+841a8 ped_parts_special              # HOVRSET/SLUMLORD frames 0..2
+84288 veh_overtake_latch             # word, set by 0x15908, never cleared
+8428c veh_turn_rate_table            # {speed threshold, fps_div index} x 8
+842ac enemy_group_rr                 # u16 round-robin group index for enemy_pick_group
+842c6 tag34_group_per_city           # u16[5] 1,1,0,3,1
+842d0 tag35_groups_per_city          # u16[5][2] (4,5)(1,3)(0,3)(1,2)(4,5)
+84ba0 vparts_type1                   # part-list ptr tables per vehicle type (see actors_spec)
+8528a veh_ztable2                   
+8529a veh_ztable1                   
+85638 ped_parts_fare                 # 8 fare looks x 2 wave frames
+85678 ped_parts_stand                # 10 standing poses
+85778 ped_parts_walk8                # 16 part ptrs, PEDx1 frames 0..15
+857b8 ped_parts_walk7                # 16 part ptrs, PEDx2 16..30 + PEDx3 0
+857f8 ped_view_phase_table           # 8 views x 4 phases -> part index
+860e8 trigger_zone_blocks            # [6 cities][10] block ids, 999 none: 0..4 turrets, 5..9 guns
+8614c lane_offsets                   # 6 x (s16 dx, s16 dy)
+86164 dir_step_table                 # s32 pairs (dx,dy) per dir/90: (0,512)(512,0)(0,-512)(-512,0)
+86848 vehicle_sprite_lists           # 21 x ptr -> {name, &setvar} lists
+88c50 lane_offset_table              # u16[3] 0x100,0x170,0x90
+89ee4 blammog_parts_hi               # 12 -> BLAMMOG 12..23
+89f74 blammog_parts_lo               # 12 -> BLAMMOG 0..11
+8aa7e rand8_table                    # 256 bytes
+8b4ec flyer_group_per_city           # u16[5] 6,6,5,4,0
+8b4f6 fly_patrol_dirs                # 16 degrees
+8b516 fly_bob_table                  # z deltas, 99 end
+8c520 tracer_part_ptrs               # 9 -> ETRACERS frames 0,1,2,3,3,3,2,1,0
+8c56c spike_part_ptrs                # 5 -> {SPIKE, frame p, 0, dy}
+8c580 turret_sweep_table             # [4][17] s16 (x23 deg), 99 end
+8c608 launcher_pattern               # 8 x s16 (4-byte stride) deg offsets
+8c688 wallgun_muzzles                # 10 x {s16 dx, s16 dy, s16 deg}
+8c6c4 toilet_mission_grid            # 15 x (s16 dx, s16 dy)
+8e798 veh_c0_lanes                  
+8e79a veh_target_z                  
+930c0 spike_phase_a                  # 0..4, rises while clock_seconds&2
+930c2 spike_phase_b                  # 0..4, opposite
+93434 veh_g_x                       
+93438 veh_g_y                       
+93828 ped_pave_hi                    # word 416/368
+93832 ped_kerb_lo                    # word 112/160
+9383e ped_pave_lo                    # word 96/144
+93842 veh_kc_lanes                  
+9384e ped_kerb_hi                    # word 400/352
+93852 veh_g_turn_sign               
+93854 veh_g_heading                 
+93860 veh_g_speed                   
+93864 veh_g_group                   
+93868 veh_g_amode                   
+9386a veh_g_type                    
+9386c veh_g_state                   
+93872 veh_g_target_heading          
+93874 veh_g_jphase                  
+93876 veh_g_lane_dir                
