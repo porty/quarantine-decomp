@@ -27,6 +27,14 @@ struct ViewWindow {
     int x0 = 0, x1 = kScreenW, y0 = 0, y1 = kScreenH;
 };
 
+// One sprite of a composite billboard (actor_draw flag 0x80): a part record
+// {set, frame, dx, dy}, centred at (sx +/- dx*s>>8, sy + dy*s>>8).
+struct RenderPart {
+    const SpriteBank* bank = nullptr;
+    int frame = 0;
+    int dx = 0, dy = 0;
+};
+
 // A moving object drawn as a billboard (actor_draw 0x2da48): centred on its
 // projected position, scale size*128/depth, shaded by depth (16 steps).
 struct RenderActor {
@@ -34,8 +42,11 @@ struct RenderActor {
     int size = 64;
     const SpriteBank* bank = nullptr;
     int frame = 0;
-    bool mirror = false;
+    bool mirror = false;      // also negates the parts' dx
     int tint = -1;            // 0..7 recolours the grey ramp; -1 = none
+    // Composite: when nparts > 0 these are drawn (in order) instead of bank/frame.
+    std::array<RenderPart, 2> parts{};
+    int nparts = 0;
 };
 
 // A map object seen near the camera during the last render (render_draw_list

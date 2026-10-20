@@ -571,7 +571,6 @@ void Renderer::scale_blit(const Indexed8& spr, int x0, int y0, int dst_w, int ds
 // actor_draw 0x2da48: exact rotation (no grid snap), centred, depth shade.
 void Renderer::draw_actor(const DrawItem& item, Indexed8& screen) {
     const RenderActor& a = (*actors_)[static_cast<size_t>(item.index)];
-    if (!a.bank || a.frame < 0 || static_cast<size_t>(a.frame) >= a.bank->frames.size()) return;
     int lx = a.x & 511, ly = a.y & 511;
     int vx = -((lx * cos_ - ly * sin_) >> 11) - item.off_x;
     int vz = ((ly * cos_ + lx * sin_) >> 11) - item.off_z;
@@ -582,9 +581,21 @@ void Renderer::draw_actor(const DrawItem& item, Indexed8& screen) {
     int shade = std::min(vz >> 7, 15);
     const Colormap& cm = a.tint >= 0 && a.tint < 8 ? fog_.tints[static_cast<size_t>(a.tint)][static_cast<size_t>(shade)]
                                                     : fog_.maps[static_cast<size_t>(shade)];
-    const Indexed8& spr = a.bank->frames[static_cast<size_t>(a.frame)];
-    int dst_w = (s * spr.w) >> 8, dst_h = (s * spr.h) >> 8;
-    scale_blit(spr, sx - (dst_w >> 1), sy - (dst_h >> 1), dst_w, dst_h, cm, a.mirror, screen);
+    auto blit_part = [&](const SpriteBank* bank, int frame, int cx, int cy) {
+        if (!bank || frame < 0 || static_cast<size_t>(frame) >= bank->frames.size()) return;
+        const Indexed8& spr = bank->frames[static_cast<size_t>(frame)];
+        int dst_w = (s * spr.w) >> 8, dst_h = (s * spr.h) >> 8;
+        scale_blit(spr, cx - (dst_w >> 1), cy - (dst_h >> 1), dst_w, dst_h, cm, a.mirror, screen);
+    };
+    if (a.nparts <= 0) {
+        blit_part(a.bank, a.frame, sx, sy);
+        return;
+    }
+    for (int i = 0; i < a.nparts && i < static_cast<int>(a.parts.size()); ++i) {
+        const RenderPart& p = a.parts[static_cast<size_t>(i)];
+        int ox = (p.dx * s) >> 8, oy = (p.dy * s) >> 8;
+        blit_part(p.bank, p.frame, a.mirror ? sx - ox : sx + ox, sy + oy);
+    }
 }
 
 // obj_draw_world 0x42730 + spr_scale_blit 0x3b9c0.
