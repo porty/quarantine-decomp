@@ -218,10 +218,7 @@ void DriveScene::after_frame() {
             overlay_timer_ = 2 * static_cast<int>(Player::kStepHz);
             status_ = "bay screens not ported yet";
             break;
-        case DoorEvent::ExitTerminal:
-            if (sound_) sound_->stop_engine();
-            terminal_ = std::make_unique<ExitTerminal>(data_, ui_, game_.zone);
-            return;
+        case DoorEvent::ExitTerminal: open_exit_terminal(); return;
         case DoorEvent::Teleport: break;  // zone_teleport: no shipped door has these types
         case DoorEvent::None: break;
     }
@@ -234,6 +231,11 @@ void DriveScene::after_frame() {
         }
     }
     if (overlay_ != 2 && (player_->hull() <= 0 || player_->drowned())) game_over();
+}
+
+void DriveScene::open_exit_terminal() {
+    if (sound_) sound_->stop_engine();
+    terminal_ = std::make_unique<ExitTerminal>(data_, ui_, game_.zone);
 }
 
 void DriveScene::open_map(int mode) {

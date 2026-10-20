@@ -74,6 +74,8 @@ public:
     // special types): the B key.
     void give_next_weapon();
     int games_over() const { return games_over_; }
+    // What driving into an exit-bay door does (tests).
+    void open_exit_terminal();
 
 private:
     // One original frame: spawn_dispatch, the player (slot 0), the street pool, decay.

@@ -9,8 +9,12 @@
 
 #include "assets/fare_text.h"
 #include "assets/game_data.h"
+#include "game/fares.h"
+#include "game/game_state.h"
 #include "game/ui_text.h"
 #include "test.h"
+#include "viewer/drive_scene.h"
+#include "viewer/exit_terminal.h"
 
 namespace {
 
@@ -159,4 +163,266 @@ TEST("game files: UI strings from SKIPIT.EXE; the final mission's text holds the
     }
     CHECK(q::format_ints("%d.%00dKM", {2, 3}) == "2.3KM");
     CHECK(q::format_ints("%d:0%d", {1, 5}) == "1:05");
+}
+
+// ---------------------------------------------------------------------------
+// Rules on the game state
+
+TEST("progression: the 4th hail is the mission, then every 2nd counted fare") {
+    q::GameState g;
+    g.zone = 1;
+    std::vector<int> offers;
+    for (int hail = 0; hail < 8; ++hail) {
+        const int k = q::progression_next_mission(g);
+        offers.push_back(k);
+        g.fare_selector = k ? -k : 1;
+        q::progression_fare_done(g);  // every fare and mission completed in time
+    }
+    const std::vector<int> want = {0, 0, 0, 1, 0, 3, 0, 5};
+    CHECK(offers == want);
+    // A failure switches to the B wording of the same mission; success clears it.
+    q::GameState h;
+    h.fares_until_mission = -1;
+    const int k = q::progression_next_mission(h);
+    CHECK_EQ(k, 1);
+    h.fare_selector = -k;
+    q::progression_mission_failed(h);
+    h.fares_until_mission = -1;
+    CHECK_EQ(q::progression_next_mission(h), 2);
+    h.fare_selector = -2;
+    q::progression_fare_done(h);
+    CHECK_EQ(h.mission_progress, 1);
+    // Late regular fares and declines do not count (no call at all); the last
+    // mission of the zone ends the offers.
+    q::GameState z;
+    z.mission_progress = q::kZoneMissions[1];
+    z.fares_until_mission = -1;
+    CHECK_EQ(q::progression_next_mission(z), 0);
+}
+
+TEST("fare value and time limit") {
+    q::GameState g;
+    g.fare_rate = 15;
+    g.fare_time_pct = 140;
+    g.fare_limit = 35;
+    q::fare_value_and_time(g, 27, 0x07);  // (r8 & 15) - 7 = 0: exactly rate * d
+    CHECK_EQ(g.fare_value, 405);
+    CHECK_EQ(g.fare_limit, 35 + 140 * (27 * 11 / 10) / 100);
+    g.fare_limit = 30;
+    q::fare_value_and_time(g, 49, 0x00);  // -7/256 of the base, C division
+    CHECK_EQ(g.fare_value, 735 + (-7 * 735) / 256);
+    q::fare_value_and_time(g, 8, 0x0f);   // +8/256
+    CHECK_EQ(g.fare_value, 120 + (8 * 120) / 256);
+    // GANG JOB and BOMB JOB keep the MISSIL payment.
+    g.mission_type = 3;
+    g.fare_value = 1000;
+    q::fare_value_and_time(g, 20, 0);
+    CHECK_EQ(g.fare_value, 1000);
+    // The final mission of the WHARF: ten minutes from now.
+    g.zone = 4;
+    g.fares_field = 10;
+    g.fare_elapsed = 17;
+    q::fare_value_and_time(g, 20, 0);
+    CHECK_EQ(g.fare_limit, 617);
+}
+
+TEST("ticker: scrolls in from the right, numbers park left-aligned") {
+    q::Ticker t;
+    t.text[8] = "ABC";
+    t.text[10] = "LEFT =...";
+    t.set(8);
+    std::string c = t.frame(false);
+    CHECK_EQ(c.size(), 19u);
+    CHECK_EQ(c[18], 'A');
+    for (int i = 0; i < 30 && t.id; ++i) t.frame(false);
+    CHECK_EQ(t.id, 0);  // scrolled out and cleared
+    t.set(10);
+    t.set_number(10, 42);
+    for (int i = 0; i < 40; ++i) c = t.frame(false);
+    CHECK_EQ(t.id, 10);  // stays
+    CHECK(c.substr(0, 6) == "LEFT =");
+    CHECK_EQ(c[14], '[' + 0);
+    CHECK_EQ(c[15], '[' + 4);
+    CHECK_EQ(c[16], '[' + 2);
+    t.set_if_idle(3);
+    CHECK_EQ(t.id, 10);
+}
+
+TEST("exit terminal: the password is a prefix match") {
+    CHECK(q::password_matches("ABC DEF", "ABC DEF                "));
+    CHECK(q::password_matches("ABC", "ABCXYZ"));
+    CHECK(!q::password_matches("ABC", "AB"));
+    CHECK(!q::password_matches("ABC", "XBC"));
+    CHECK(!q::password_matches("ABC", " ABC"));
+}
+
+// ---------------------------------------------------------------------------
+// Headless runs of the drive scene
+
+namespace {
+
+// Puts the cab 5 cells before a fare spot (where the tag spawner probes),
+// lets the fare appear, then drives into its cell and waits for the map.
+bool hail_and_board(q::DriveScene& s, int& spot_x, int& spot_y, int skip = 0) {
+    const q::Level& lv = s.level();
+    q::DriveInput idle;
+    for (int y = 6; y < lv.map.height; ++y)
+        for (int x = 0; x < lv.map.width; ++x) {
+            if (lv.map.at(x, y).tag() < 60 || skip-- > 0) continue;
+            s.player().spawn(x * 512 + 256, (y - 5) * 512 + 256, 0);
+            s.simulate(idle, 60);
+            s.player().spawn(x * 512 + 256, y * 512 + 200, 0);
+            for (int i = 0; i < 20 && !s.map(); ++i) s.simulate(idle, 1);
+            if (!s.map()) continue;
+            spot_x = x;
+            spot_y = y;
+            return true;
+        }
+    return false;
+}
+
+void run_map_until_closed(q::DriveScene& s, int limit = 3000) {
+    q::DriveInput idle;
+    for (int i = 0; i < limit && s.map(); ++i) s.simulate(idle, 1);
+}
+
+}  // namespace
+
+TEST("headless: hail, board, accept, drive to the drop-off and get paid") {
+    auto data = open_data();
+    q::DriveScene s(*data, 1);
+    s.new_game(1);
+    q::GameState& g = s.game();
+    CHECK_EQ(g.cash, 10);
+    int sx = 0, sy = 0;
+    CHECK(hail_and_board(s, sx, sy));
+    // The offer: a regular passenger (the first three fares of a zone), a
+    // destination 8..49 cells away, priced by distance.
+    CHECK(g.passenger);
+    CHECK_EQ(g.map_dialog_state, 2);
+    CHECK_EQ(g.mission_type, 0);
+    CHECK(g.fare_selector >= 1 && g.fare_selector <= 80);
+    CHECK(g.fare_distance >= 8 && g.fare_distance < 50);
+    CHECK(g.fare_dest_cell != sy * s.level().map.width + sx);
+    CHECK(s.level().map.cells[static_cast<size_t>(g.fare_dest_cell)].tag() >= 60);
+    CHECK(g.fare_value > 0);
+    const int value = g.fare_value;
+    s.map()->key_down(q::Key::Y);
+    run_map_until_closed(s);
+    CHECK(s.map() == nullptr);
+    CHECK(g.passenger);
+    CHECK_EQ(g.target_kind, 2);
+    CHECK_EQ(g.target_label, 9);  // DROP OFF
+    CHECK_EQ(g.mission_state, 0);
+    // Drive there (the cab is put into the destination cell, stopped).
+    const int w = s.level().map.width;
+    const int dx = g.fare_dest_cell % w, dy = g.fare_dest_cell / w;
+    s.player().spawn(dx * 512 + 256, dy * 512 + 256, 0);
+    q::DriveInput idle;
+    for (int i = 0; i < 5 && !s.map(); ++i) s.simulate(idle, 1);
+    CHECK(s.map() != nullptr);
+    CHECK_EQ(g.map_dialog_state, 3);  // on time
+    CHECK(g.fare_value <= value);      // (a few seconds may have been lost)
+    const int due = g.fare_value;
+    run_map_until_closed(s);
+    CHECK_EQ(g.cash, 10 + due);  // paid $5 a frame, then the rest
+    CHECK(!g.passenger);
+    CHECK_EQ(g.fares_until_mission, 1);  // one counted fare
+    CHECK_EQ(g.fare_value, 0);
+}
+
+TEST("headless: a declined fare is not counted; skipping the payment loses the rest") {
+    auto data = open_data();
+    q::DriveScene s(*data, 1);
+    s.new_game(1);
+    q::GameState& g = s.game();
+    int sx = 0, sy = 0;
+    CHECK(hail_and_board(s, sx, sy));
+    const int ped_slot = g.fare_ped_slot1 - 1;
+    s.map()->key_down(q::Key::N);
+    run_map_until_closed(s);
+    CHECK(!g.passenger);
+    CHECK_EQ(g.fare_selector, 0);
+    CHECK_EQ(g.fares_until_mission, 2);
+    CHECK(s.objects().obj(ped_slot).think != q::Think::Ped || s.objects().obj(ped_slot).type != 10);
+    // The quirk of §1.8: Space during the payment ends it at once.
+    q::GameState& h = g;
+    h.passenger = true;
+    h.mission_type = 0;
+    h.fare_selector = 1;
+    h.fare_value = 500;
+    h.fare_limit = 100;
+    h.fare_elapsed = 0;
+    const q::CabState cab = s.player().cab_state();
+    h.fare_dest_cell = (cab.y >> 9) * s.level().map.width + (cab.x >> 9);
+    h.cash = 0;
+    q::DriveInput idle;
+    s.simulate(idle, 1);
+    CHECK(s.map() != nullptr);
+    CHECK_EQ(h.map_dialog_state, 3);
+    s.simulate(idle, 10);
+    s.map()->key_down(q::Key::Space);
+    run_map_until_closed(s, 5);
+    CHECK(s.map() == nullptr);
+    CHECK(h.cash > 0 && h.cash < 500);
+}
+
+TEST("headless: E throws the passenger out") {
+    auto data = open_data();
+    q::DriveScene s(*data, 1);
+    s.new_game(1);
+    q::GameState& g = s.game();
+    int sx = 0, sy = 0;
+    CHECK(hail_and_board(s, sx, sy));
+    s.map()->key_down(q::Key::Y);
+    run_map_until_closed(s);
+    CHECK(g.passenger);
+    q::DriveInput e;
+    e.eject = true;
+    s.simulate(e, 1);
+    CHECK(!g.passenger);
+    CHECK_EQ(g.target_kind, 0);
+    CHECK_EQ(g.ticker.id, 14);
+    CHECK_EQ(g.fares_until_mission, 2);  // no progression change
+}
+
+TEST("headless: the exit terminal, the SCITY tunnel and the next zone") {
+    auto data = open_data();
+    q::DriveScene s(*data, 1);
+    s.new_game(1);
+    if (!s.ui().from_exe) SKIP("no SKIPIT.EXE: no password to type");
+    q::DriveInput idle;
+    // A wrong password costs an attempt.
+    s.open_exit_terminal();
+    CHECK(s.terminal() != nullptr);
+    s.simulate(idle, 70);  // the welcome text
+    CHECK_EQ(s.terminal()->state(), 1);
+    s.terminal()->char_input('X');
+    s.simulate(idle, 1);
+    s.terminal()->key_down(q::Key::Enter);
+    s.simulate(idle, 1);
+    CHECK_EQ(s.terminal()->state(), 3);
+    CHECK_EQ(s.terminal()->failures(), 1);
+    s.simulate(idle, 200);
+    CHECK_EQ(s.terminal()->state(), 1);
+    // The zone's password, read from the executable, opens the tunnel.
+    for (char c : s.ui().password[1]) s.terminal()->char_input(c);
+    s.simulate(idle, 1);
+    s.terminal()->key_down(q::Key::Enter);
+    s.simulate(idle, 70);
+    CHECK(s.terminal() == nullptr);
+    CHECK_EQ(s.game().zone, 5);
+    CHECK_EQ(s.game().scity_from_zone, 1);
+    CHECK_EQ(s.game().target_kind, 4);
+    CHECK_EQ(s.level().city, 5);
+    // The exit lift of the tunnel from zone 1 is at (33, 5): it leads to zone 2.
+    s.player().spawn(33 * 512 + 256, 5 * 512 + 256, 0);
+    s.simulate(idle, 160);
+    CHECK_EQ(s.game().zone, 2);
+    CHECK_EQ(s.level().city, 2);
+    CHECK_EQ(s.game().fares_until_mission, 2);
+    CHECK_EQ(s.game().mission_progress, 0);
+    const q::CabState cab = s.player().cab_state();
+    CHECK_EQ(cab.x >> 9, 15);  // the zone's start cell
+    CHECK_EQ(cab.y >> 9, 45);
 }
