@@ -1,0 +1,31 @@
+# names_render.txt - renderer names (see notes/renderer_spec.md)
+41484 floor_height_below         # floor z under (x,y) considering cam z; used for eye height (player_block_triggers)
+35950 kd_build_palette           # 3-d tree over the 256 palette colours (nodes @0x97530, 10 bytes)
+35bfc kd_nearest_colour          # (r,g,b,range) -> nearest palette index within +-range box, -1 if none
+35e10 pal_find_mid_grey          # palette index closest to (31,31,31): kd-tree insertion start
+34624 build_tint_table           # 16x256 tint table: grey ramp 0x90..0x9f recoloured by fn, rest = fog maps
+8a9ba view_cell_offsets          # 49 x {s16 dx, s16 dy}: visible cells, rings 3..0
+8eca0 rot_tab_y                  # 17 x s16 pair ((k*sin)>>6, (k*cos)>>6): view offset of local +32k y
+8ece4 rot_tab_x                  # 17 x s16 pair ((-k*cos)>>6, (k*sin)>>6): view offset of local +32k x
+8ed28 view_cos                   # s32 cos(view_heading) 1.11
+8ed2c view_neg_sin               # s32 -sin(view_heading) 1.11
+929a0 tint_tables                # 8 x ptr to 4096-byte actor tint tables (actor+0x15)
+9d500 vstep_tab                  # u16[1200] 0x20000/h (wall column v step, 22.10 for 128 texels)
+a87e8 row_dist_tab               # s32[201] floor row divisor (~ row-100), built by build_row_dist_table
+897aa zone_has_sky               # u8[6] = 1 1 1 1 1 0
+93953 sky_fill_colour            # u8 nearest palette index to the DATA%d.DAT fog colour
+a1670 bsp_poly_slots             # 92-byte MAKEBSP polygon records (never cleared between blocks/levels)
+9df40 bsp_node_alloc             # ptr: next free 36-byte BSP node
+9df50 dyn_obj_nodes              # 16-byte per-frame dynamic object nodes (count 0xa15f0)
+a1666 cur_cell_word              # cell word of the block being rendered (floor variant, gate scripts)
+9e590 anim_block_cell            # s16[128] cell word of animated block drawn this frame
+a15fc cell_draw_start            # s16[] draw-list count after each accepted cell
+937b4 floor_flow_counter         # u16 += 0x800 per rendered frame (flowing floor textures)
+9393e floor_tile_flags           # u8[15] floor%d.dat: bit0 flow U(x), bit1 flow V(y)
+8f5f8 wall_tex_flags             # u8[15*14] texture%d.dat: bit0 transparent, bit1 double-sided, bit2 animated
+88cbe view_ymin                  # word, clip window (set_view_window_for_hud)
+88cc0 view_ymax                  # word, exclusive
+88cc2 view_xmin                  # word
+88cc4 view_xmax                  # word, exclusive
+9d4b0 hud_view_ymin              # s16[4] per hud_mode (also 9d4b8 xmax, 9d4c0 xmin, 9d4c8 ymax)
+99630 view_mask_spans            # skip/copy run lists per plane (4000 bytes per plane)

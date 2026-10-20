@@ -1,0 +1,81 @@
+#pragma once
+// Software renderer for the 3D city view, following the original
+// (render_view_cells 0x40e0c; notes/renderer_spec.md): the 7x7 cells around
+// the camera are visited in a fixed far-to-near ring order, each block's BSP
+// is walked far-side-first into a draw list, and the list is painted in order.
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+#include "core/image.h"
+#include "world/colormap.h"
+#include "world/level.h"
+
+namespace q {
+
+struct Camera {
+    double x = 0, y = 0;  // world units, 512 per map cell
+    double z = 0;         // eye height; up is negative, street level eye = 0
+    double heading = 0;   // degrees; 0 faces +y, 90 faces +x
+};
+
+struct ViewPoint {
+    int16_t x, z;  // lateral (right is +), depth
+};
+
+class Renderer {
+public:
+    explicit Renderer(const Level& level);
+    void render(const Camera& cam, Indexed8& screen);
+    // Advances flowing floors (water): the original adds 2 texels per frame;
+    // here that is paced at 20 frames per second.
+    void advance(double dt) { flow_ += 0x800 * 20.0 * dt; if (flow_ >= 65536.0) flow_ -= 65536.0; }
+
+    // Stats from the last frame, for the viewer's caption.
+    int cells_drawn() const { return cells_drawn_; }
+    size_t items_drawn() const { return items_.size(); }
+
+private:
+    struct DrawItem {
+        enum class Kind : uint8_t { Wall, Floor, Object } kind;
+        const Block* block;
+        int index;     // wall / floor / object index within the block
+        int variant;   // style list
+        int16_t off_x, off_z;    // -V0: the cell's (0,0) corner in view space, negated
+        int16_t cam_lx, cam_ly;  // camera in the cell's local coordinates
+    };
+
+    // Per-frame view state
+    void setup_view(const Camera& cam);
+    ViewPoint xform(int px, int py) const;
+    ViewPoint xform_local(int lx, int ly, int16_t off_x, int16_t off_z) const;
+
+    void collect_cell(int dx, int dy);
+    void visit(const Block& block, const BlockBsp& bsp, int node, const DrawItem& base,
+               const std::vector<std::vector<int>>& leaf_objects);
+
+    void draw_item(const DrawItem& item, Indexed8& screen);
+    void draw_wall(const DrawItem& item, Indexed8& screen);
+    void draw_floor(const DrawItem& item, Indexed8& screen);
+    void draw_object(const DrawItem& item, Indexed8& screen);
+    void draw_sky(Indexed8& screen);
+    int row_divisor(int y) const;
+    const Indexed8* wall_texture(Style st, uint8_t& flags) const;
+
+    const Level& level_;
+    // Static map objects assigned to BSP leaves, per block: leaf node -> object indices.
+    std::vector<std::vector<std::vector<int>>> leaf_objects_;
+
+    int cam_x_ = 0, cam_y_ = 0, cam_z_ = 0, heading_ = 0;
+    int cos_ = 0, sin_ = 0;
+    std::array<ViewPoint, 17> tab_x_{}, tab_y_{};
+    std::vector<DrawItem> items_;
+    int cells_drawn_ = 0;
+
+    FogTables fog_;
+    std::array<int, 201> row_div_{};
+    double flow_ = 0;
+};
+
+}  // namespace q

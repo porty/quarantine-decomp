@@ -20,12 +20,18 @@ endif()
 # ---------------------------------------------------------------------------
 # Engine library: everything that does not touch SDL. Testable on its own.
 add_library(quar_engine STATIC
+  src/assets/city.cpp
   src/assets/game_data.cpp
   src/assets/img.cpp
   src/assets/lzss.cpp
   src/assets/spr.cpp
   src/core/palette.cpp
   src/viewer/asset_viewer.cpp
+  src/viewer/city_viewer.cpp
+  src/world/bsp.cpp
+  src/world/colormap.cpp
+  src/world/level.cpp
+  src/world/renderer.cpp
 )
 target_include_directories(quar_engine PUBLIC src)
 target_compile_options(quar_engine PRIVATE ${QUAR_WARNINGS})
@@ -70,6 +76,8 @@ if(QUAR_BUILD_TESTS AND NOT EMSCRIPTEN)
   add_executable(quar_tests
     tests/test_main.cpp
     tests/test_byte_reader.cpp
+    tests/test_city.cpp
+    tests/test_renderer.cpp
     tests/test_img.cpp
     tests/test_lzss.cpp
     tests/test_spr.cpp

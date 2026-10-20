@@ -5,27 +5,74 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "assets/game_data.h"
 #include "platform/sdl_video.h"
 #include "viewer/asset_viewer.h"
+#include "viewer/city_viewer.h"
 
 namespace {
 
 struct App {
     std::unique_ptr<q::GameData> data;
     q::SdlVideo video;
-    std::unique_ptr<q::AssetViewer> viewer;
+    std::unique_ptr<q::AssetViewer> asset_viewer;
+    std::unique_ptr<q::CityViewer> city_viewer;  // created on first use
+    q::Scene* scene = nullptr;
+    q::KeyState keys;
+    uint64_t last_ticks = 0;
     q::Indexed8 screen{q::kScreenW, q::kScreenH};
     q::Palette palette;
     std::string last_caption;
+
+    q::CityViewer& city() {
+        if (!city_viewer) city_viewer = std::make_unique<q::CityViewer>(*data, 0);
+        return *city_viewer;
+    }
 };
+
+std::optional<q::Key> map_key(SDL_Keycode k) {
+    switch (k) {
+        case SDLK_LEFT: return q::Key::Left;
+        case SDLK_RIGHT: return q::Key::Right;
+        case SDLK_UP: return q::Key::Up;
+        case SDLK_DOWN: return q::Key::Down;
+        case SDLK_PAGEUP: return q::Key::PageUp;
+        case SDLK_PAGEDOWN: return q::Key::PageDown;
+        case SDLK_TAB: return q::Key::Tab;
+        case SDLK_SPACE: return q::Key::Space;
+        case SDLK_LSHIFT:
+        case SDLK_RSHIFT: return q::Key::Shift;
+        case SDLK_W: return q::Key::W;
+        case SDLK_A: return q::Key::A;
+        case SDLK_S: return q::Key::S;
+        case SDLK_D: return q::Key::D;
+        case SDLK_Q: return q::Key::Q;
+        case SDLK_E: return q::Key::E;
+        case SDLK_R: return q::Key::R;
+        case SDLK_F: return q::Key::F;
+        case SDLK_Z: return q::Key::Z;
+        case SDLK_X: return q::Key::X;
+        case SDLK_1: return q::Key::Num1;
+        case SDLK_2: return q::Key::Num2;
+        case SDLK_3: return q::Key::Num3;
+        case SDLK_4: return q::Key::Num4;
+        case SDLK_5: return q::Key::Num5;
+        case SDLK_6: return q::Key::Num6;
+        case SDLK_F1: return q::Key::F1;
+        case SDLK_F2: return q::Key::F2;
+        default: return std::nullopt;
+    }
+}
 
 std::string arg_value(int argc, char** argv, const char* flag) {
     for (int i = 1; i + 1 < argc; ++i)
@@ -79,18 +126,32 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     std::string dir = find_data_dir(argc, argv);
     try {
         app->data = std::make_unique<q::GameData>(dir);
-        app->viewer = std::make_unique<q::AssetViewer>(*app->data);
+        app->asset_viewer = std::make_unique<q::AssetViewer>(*app->data);
+        app->scene = app->asset_viewer.get();
+        // --city N [--camera x,y,z,heading]: start in the city viewer.
+        if (auto city = arg_value(argc, argv, "--city"); !city.empty()) {
+            app->city_viewer = std::make_unique<q::CityViewer>(*app->data, std::stoi(city));
+            if (auto cam = arg_value(argc, argv, "--camera"); !cam.empty()) {
+                q::Camera c{};
+                if (std::sscanf(cam.c_str(), "%lf,%lf,%lf,%lf", &c.x, &c.y, &c.z, &c.heading) != 4) {
+                    fail("--camera expects x,y,z,heading");
+                    return SDL_APP_FAILURE;
+                }
+                app->city_viewer->set_camera(c);
+            }
+            app->scene = app->city_viewer.get();
+        }
     } catch (const std::exception& e) {
         fail(std::string(e.what()) + "\nPass the game directory with --data PATH or set QUARANTINE_DATA.");
         return SDL_APP_FAILURE;
     }
-    if (auto show = arg_value(argc, argv, "--show"); !show.empty() && !app->viewer->select(show)) {
+    if (auto show = arg_value(argc, argv, "--show"); !show.empty() && !app->asset_viewer->select(show)) {
         fail("--show: no such image or sprite file: " + show);
         return SDL_APP_FAILURE;
     }
     // Headless snapshot for regression checks: render one frame and exit.
     if (auto shot = arg_value(argc, argv, "--screenshot"); !shot.empty()) {
-        app->viewer->render(app->screen, app->palette);
+        app->scene->render(app->screen, app->palette);
         bool ok = save_screenshot(app->screen, app->palette, shot);
         if (!ok) fail("screenshot failed: " + std::string(SDL_GetError()));
         SDL_Quit();
@@ -108,26 +169,32 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
 SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     auto* app = static_cast<App*>(appstate);
     if (event->type == SDL_EVENT_QUIT) return SDL_APP_SUCCESS;
-    if (event->type == SDL_EVENT_KEY_DOWN) {
-        switch (event->key.key) {
-            case SDLK_ESCAPE: return SDL_APP_SUCCESS;
-            case SDLK_LEFT: app->viewer->handle(q::ViewerKey::Prev); break;
-            case SDLK_RIGHT: app->viewer->handle(q::ViewerKey::Next); break;
-            case SDLK_UP:
-            case SDLK_PAGEUP: app->viewer->handle(q::ViewerKey::PageUp); break;
-            case SDLK_DOWN:
-            case SDLK_PAGEDOWN: app->viewer->handle(q::ViewerKey::PageDown); break;
-            case SDLK_TAB: app->viewer->handle(q::ViewerKey::ToggleMode); break;
-            default: break;
-        }
+    if (event->type != SDL_EVENT_KEY_DOWN && event->type != SDL_EVENT_KEY_UP) return SDL_APP_CONTINUE;
+    bool down = event->type == SDL_EVENT_KEY_DOWN;
+    if (down && event->key.key == SDLK_ESCAPE) return SDL_APP_SUCCESS;
+    auto key = map_key(event->key.key);
+    if (!key) return SDL_APP_CONTINUE;
+    app->keys.down[static_cast<size_t>(*key)] = down;
+    if (!down || event->key.repeat) return SDL_APP_CONTINUE;
+    try {
+        if (*key == q::Key::F1) app->scene = app->asset_viewer.get();
+        else if (*key == q::Key::F2) app->scene = &app->city();
+        else app->scene->key_down(*key);
+    } catch (const std::exception& e) {
+        fail(e.what());
+        return SDL_APP_FAILURE;
     }
     return SDL_APP_CONTINUE;
 }
 
 SDL_AppResult SDL_AppIterate(void* appstate) {
     auto* app = static_cast<App*>(appstate);
-    app->viewer->render(app->screen, app->palette);
-    std::string caption = app->viewer->caption();
+    uint64_t now = SDL_GetTicksNS();
+    double dt = app->last_ticks ? static_cast<double>(now - app->last_ticks) * 1e-9 : 0.0;
+    app->last_ticks = now;
+    app->scene->update(app->keys, std::min(dt, 0.1));
+    app->scene->render(app->screen, app->palette);
+    std::string caption = app->scene->caption();
     if (caption != app->last_caption) {
         app->video.set_title("Quarantine - " + caption);
         app->last_caption = caption;

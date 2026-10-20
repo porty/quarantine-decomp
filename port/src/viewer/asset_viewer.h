@@ -11,21 +11,23 @@
 #include "assets/spr.h"
 #include "core/image.h"
 #include "core/palette.h"
+#include "core/scene.h"
 
 namespace q {
 
 enum class ViewerKey { Prev, Next, PageUp, PageDown, ToggleMode };
 
-class AssetViewer {
+class AssetViewer : public Scene {
 public:
     explicit AssetViewer(const GameData& data);
 
     void handle(ViewerKey key);
+    void key_down(Key key) override;
     // Jump to an asset by file name (case-insensitive). Returns false if unknown.
     bool select(const std::string& name);
     // Draws the current asset into a 320x200 screen and sets the palette.
-    void render(Indexed8& screen, Palette& palette) const;
-    std::string caption() const;
+    void render(Indexed8& screen, Palette& palette) override;
+    std::string caption() const override;
 
 private:
     enum class Mode { Images, Sprites };

@@ -74,6 +74,19 @@ void AssetViewer::handle(ViewerKey key) {
     }
 }
 
+void AssetViewer::key_down(Key key) {
+    switch (key) {
+        case Key::Left: handle(ViewerKey::Prev); break;
+        case Key::Right: handle(ViewerKey::Next); break;
+        case Key::Up:
+        case Key::PageUp: handle(ViewerKey::PageUp); break;
+        case Key::Down:
+        case Key::PageDown: handle(ViewerKey::PageDown); break;
+        case Key::Tab: handle(ViewerKey::ToggleMode); break;
+        default: break;
+    }
+}
+
 bool AssetViewer::select(const std::string& name) {
     std::string want = to_lower(name);
     auto find = [&](const std::vector<std::string>& list, size_t& index) {
@@ -153,7 +166,7 @@ void AssetViewer::draw_text(Indexed8& screen, int x, int y, const std::string& t
     }
 }
 
-void AssetViewer::render(Indexed8& screen, Palette& palette) const {
+void AssetViewer::render(Indexed8& screen, Palette& palette) {
     palette = palette_;
     screen.clear(0);
     if (mode_ == Mode::Images) {
