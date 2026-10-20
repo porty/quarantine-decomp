@@ -26,39 +26,51 @@ copyrighted game files. Public builds should let players supply their own files.
 Options:
 - `--data PATH`: the game directory. Otherwise `$QUARANTINE_DATA` is used, then `../extracted/Q` and nearby paths are tried.
 - `--show NAME`: start on a particular IMG, ZZZ or SPR file.
-- `--drive N` (0-5): start driving the cab in city N.
+- `--drive N` (0-5): start a game in city N (from the zone's start; SCITY from a tunnel entrance).
 - `--city N` (0-5): start in the city viewer, optionally with `--camera x,y,z,heading` (world units; heading in degrees, 0 = +y).
 - `--screenshot FILE.bmp`: render one frame headlessly and exit. Use `SDL_VIDEO_DRIVER=dummy` to run without a window.
 
 ## Current state
-- **F7: drive mode.** The cab with the original driving model (notes/driving_spec.md), simulated at
+- **F7: drive mode (a new game, zone 1).** The cab with the original driving model (notes/driving_spec.md), simulated at
   the original's 38 Hz frame rate: ↑ throttle, ↓ brake/reverse, ←/→ steer, Ctrl fire (every frame while
   held), Alt next weapon (it also blocks steering for a frame), Space front machine gun, Tab nitro, Z jump,
-  F1/F2/F3 look left/ahead/right, 1-6 switch city. B buys the next weapon (a stand-in until the shops are
-  ported: a new game owns only the front machine gun). Walls, map objects (obj%d.dat), floor
+  F1/F2/F3 look left/ahead/right, M the overview map, E drop the passenger (or throw the package or bomb),
+  T the next gang member on the compass, 1-6 switch city (debug); Esc quits, except on the map and the exit
+  terminal, where it answers or leaves like the original's Esc. B buys the next weapon (a stand-in until
+  the shops are ported: a new game owns only the front machine gun). Walls, map objects (obj%d.dat), floor
   heights, gravity, lifts, water and bay doors are in. The view is through the cockpit (CAB.IMG) with
   the split-screen HUD panel (notes/cockpit_hud_spec.md): steering wheel, nitro, money and fare timer,
-  weapon icon and ammo, armour, hull %, heading strip, radar, target panel; F1/F3 show the side windows.
+  weapon icon and ammo, armour, hull %, heading strip, radar, target panel with compass and distance, the
+  message ticker and the passenger porthole; F1/F3 show the side windows.
   Road traffic runs on the original's object system (notes/actors_spec.md): the 50-slot table and 20-slot
   street pool, the per-frame spawner and map-tag spawners, up to 10 ambient cars from ENEMY.ENC driving the
   COLLDAT road network with lanes and junction turns, wrecks/parked/flying tag vehicles, 16-view sprites,
   collisions with the cab (momentum exchange, knockback, spin, damage) and radar blips.
   Pedestrians (actors_spec §5): up to 10 ambient peds (standers, pavement walkers that cross the street now
   and then, street walkers that wander, dodge and flee in the park), the ped map tags (corpses, gunmen, manhole
-  and lurking throwers, the dropper/jumper generators) and the waiting fares, which wave and show green on the
-  radar, and hail the cab when it drives into their cell. 8-view, 4-phase walk cycles from the zone's
-  PEDH/PEDK/PEDL sprites; running a ped over (or a car hitting one) throws it, drags it under or sends it flying,
-  with screams and the death sequences that end in a corpse. Drivers bail out of wrecks.
+  and lurking throwers, the dropper/jumper generators) and the waiting fares. 8-view, 4-phase walk cycles from
+  the zone's PEDH/PEDK/PEDL sprites; running a ped over (or a car hitting one) throws it, drags it under or sends
+  it flying, with screams and the death sequences that end in a corpse. Drivers bail out of wrecks.
   Weapons (notes/weapons_spec.md): the inventory and GAME.ENC records, all 17 player weapons with their
-  cooldowns, ammo, sounds and cockpit firing animations (rail guns, shotgun, SHOCKER wave, fire belcher,
-  flamethrower, CAN-MAN mortar, FISSION BOY, the four missiles, the four mine racks, the saw and the bumper
-  charges) and the front machine gun; projectiles in the object table with the original's hit tests, the
-  BLAMMOG explosions, impact puffs, debris, smoke, the white flash and burning wrecks; hit reactions,
-  retaliation, out-of-control deaths and mine flips. The enemies fire back: tracer bursts, fireballs, straight
-  and homing missiles, dropped and walking mines, the turret truck, the WCITY flyers' plasma shells, the
-  peds' tracers and molotovs, rooftop molotov throwers and the trigger-zone turrets and missile guns; their
-  hits cost armour and hull through the ENEMY.ENC damage table and splat the windscreen.
-  Street hazards, bombers and launchers from the map tags, the fare and mission logic are not in yet.
+  cooldowns, ammo, sounds and cockpit firing animations, the front machine gun; projectiles, explosions, impact
+  puffs, debris, smoke, the white flash and burning wrecks; the enemies fire back (tracers, fireballs, missiles,
+  mines, the turret truck, plasma shells, molotovs, the trigger-zone guns) through the ENEMY.ENC damage table.
+  **Fares and missions** (notes/fares_missions_spec.md): a fare waves at its spot (map tags 60..63) and hails
+  when the cab enters its cell; stopping there opens the **overview map** (the 640x400 KEMOMAP picture with the
+  district highlighted, the bays, the cab and the destination, the panel with the passenger's lines typed one
+  character per frame, DIST/FARE/TIME, the BODA portrait): Y (or Space/Esc) accepts, N declines. The destination
+  is a fare spot 8..49 cells away; the fare is $ per cell from GAME.ENC, the time 30..39 s plus the zone's
+  percentage; late costs $10 a second. Stopping in the destination cell pays $5 a map frame. The 4th hail of a
+  zone, then every 2nd counted fare, is a mission from FARE<zone>.ENC with its MISSIL script: packages,
+  bombs (E throws them; a bomb on target levels the block), gang jobs and hit cars (vehicles that roam or
+  tail), the mad mob, zombies, football players and zoo, the toilets and the hover boss. Failing switches to
+  the mission's B wording; the zone's last mission reveals the password and ends the fares. The exit bay's
+  terminal takes the password (a prefix match, three attempts) and opens the SCITY tunnel; its exit lift leads
+  to the next zone (1 → 2 → 0 → 3 → 4). Hull 0 or drowning ends the game (a new one starts).
+  All dialogue comes from the user's FARE*.ENC; the ticker, map labels, terminal texts and passwords are read
+  from the user's SKIPIT.EXE at run time.
+  Not yet: the repair and weapon shops (their doors show the bay's name), the ending, menus, saving, the fog
+  flash of the bomb job, the street hazards, bombers and launchers, the flying AI of PCITY/JCITY.
   Sound: the 44 effects of the original (37 shipped) through a software mixer; the engine loop's pitch
   follows speed as in the original, and wall impacts and nitro play their effects.
 - **F5: asset viewer.** ←/→ steps through assets (IMG, ZZZ and the FLI animations, which play), ↑/↓ pages sprite frames, Tab switches images/sprites.
@@ -72,10 +84,10 @@ Options:
 | Path | Contents |
 |---|---|
 | `src/core/` | `Indexed8` framebuffer and blit, VGA `Palette` (stores 6-bit values like the game) |
-| `src/assets/` | `GameData` (case-insensitive file access), `ByteReader`, decoders: `img` (GIF/IMAGEX LZW), `lzss` (+ ZZZ), `spr`, `city` (MAP, BLK, COLLDAT, per-level DAT) |
+| `src/assets/` | `GameData` (case-insensitive file access), `ByteReader`, decoders: `img` (GIF/IMAGEX LZW), `lzss` (+ ZZZ), `spr`, `city` (MAP, BLK, COLLDAT, per-level DAT), `fare_text` (FARE*.ENC, MISSIL*.IMG, BAY*.DAT), `exe_image` (the LE executable's data object) |
 | `src/world/` | `Level` (one city's data), `BspBuilder` (MAKEBSP port), `Renderer`, fog `colormap`, fixed-point trig, `collision` (floor/roof heights, wall sweep) |
-| `src/game/` | Gameplay: `Player` (cab physics, collisions, height), `ObjectSystem` (slots, street pool, spawner), vehicle AI (`vehicle_ai.cpp`), pedestrians (`peds.cpp`), the player's weapons (`weapons.cpp`), effects and explosions (`effects.cpp`), enemy weapons (`enemy_weapons.cpp`), `ActorArt` (vehicle, ped and weapon sprites, part tables), `Cockpit` (CAB.IMG composite, HUD gauges, firing animations, windscreen splats, side windows) |
-| `src/viewer/` | Scenes: `AssetViewer`, `CityViewer`, `DriveScene`. Independent of SDL. |
+| `src/game/` | Gameplay: `Player` (cab physics, collisions, height), `ObjectSystem` (slots, street pool, spawner), vehicle AI (`vehicle_ai.cpp`), pedestrians (`peds.cpp`), the player's weapons (`weapons.cpp`), effects and explosions (`effects.cpp`), enemy weapons (`enemy_weapons.cpp`), `ActorArt` (vehicle, ped and weapon sprites, part tables), `Cockpit` (CAB.IMG composite, HUD gauges, firing animations, windscreen splats, side windows, ticker, porthole), `GameState` (the campaign's globals), `FareSystem` (fares, progression, the mission state machine: `fares.cpp`, `missions.cpp`; their actors: `mission_actors.cpp`), `UiText` (strings read from SKIPIT.EXE) |
+| `src/viewer/` | Scenes: `AssetViewer`, `CityViewer`, `DriveScene` with its sub-scenes `MapScreen` (the overview map) and `ExitTerminal`. Independent of SDL. |
 | `src/audio/` | VOC samples, software `Mixer`, `SoundBank` (the game's effect table, engine loop) |
 | `src/platform/` | SDL3 presentation (320x200 stretched to 4:3, pixel-art scaling) and audio output |
 | `src/main.cpp` | SDL3 callback entry point, the same code for native and web |
@@ -90,9 +102,10 @@ has no SDL dependency. It draws into a 320x200 `Indexed8` and a `Palette`.
 1. ~~Asset library + viewer~~
 2. ~~City viewer: `.MAP`/`.BLK` loading, per-block BSP, far-to-near block renderer, free camera~~
    (not yet: moving geometry, the cockpit view mask; texture animation rate is a guess)
-3. ~~Driving: cab physics and collisions, cockpit (`CAB.IMG`) and split-screen HUD~~
-   (not yet: message ticker, passenger porthole, the side-view uzi, the game-over bullet holes)
-4. ~~Object system and road traffic~~, ~~pedestrians~~, ~~weapons and enemy attacks~~, then fares (the hook
-   is `ObjectSystem::fares()`) and missions (`.ENC`, `MISSIL*.IMG`; the kill counter hook is
-   `kill_count_dec`), the overview map, street objects (hazards, bombers, launchers), the flying AI
-5. Front end: menus, bay and shop screens (`.KPG`), ~~FLI playback~~, ~~sound effects (VOC)~~, CD music
+3. ~~Driving: cab physics and collisions, cockpit (`CAB.IMG`) and split-screen HUD~~, ~~message ticker,
+   passenger porthole~~ (not yet: the side-view uzi, the game-over bullet holes)
+4. ~~Object system and road traffic~~, ~~pedestrians~~, ~~weapons and enemy attacks~~, ~~fares, missions, the
+   overview map, the exit terminal and zone progression~~, then street objects (hazards, bombers, launchers),
+   the flying AI, the fog flash
+5. Front end: menus, bay and shop screens (`.KPG`), the ending, save games, ~~FLI playback~~, ~~sound effects
+   (VOC)~~, CD music

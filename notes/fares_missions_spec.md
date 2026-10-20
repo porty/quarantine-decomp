@@ -937,3 +937,46 @@ to stay should re-apply the list after loading the map.
 - Progression: 4th hail then every 2nd counted fare; A/B text; final mission disables fares and gives the
   password; order 1 → 2 → 0 → 3 → 4.
 - Terminal: prefix compare, 3 attempts; SCITY entry/exit tables; ending after zone 4.
+
+---------------------------------------------------------------------------------------------------
+## 9. Notes from the C++ port (checked against the disassembly while porting)
+
+Corrections and additions; none of them changes the rules above.
+
+- **Zombie spawn points** (0x20ac8): two spawn cells, not three. The 6-byte entries start at 0x859a2
+  ({cell x, cell y, base heading}: (32, 29, 59) and (40, 29, 239)), alternated by the spawner's +0x3a; the
+  in-cell offsets are 4-byte entries at 0x85996 ((352, 416), (352, 96), (96, 224)), cycled by +0x38. Ped z = 20,
+  heading = base + (rand8() & 0x3f), speed 0, radius 1, state 3 (rising).
+- **Mob spawner details**: mad mob and zoo peds start at z −0x8c, football at −0xcc; speed rand8()%8 + 8 (zoo
+  + 12), cruise rand8()%2 + 5, vz −(rand8()%2 + 4) (zoo + 6); headings: mad mob rand8() (0..255 degrees),
+  football 0, zoo 70 + rand8()%40; zoo peds get tint 1. The delay between spawns is fps_mul(5 + rand8()%5)
+  (0x8f79a indexes the fps_mul table at 5), fps_mul(5) for the zombies.
+- **actor_set_goal mode 0** (0x46b36): cell x = x1 + rand8()%(x2−x1) + 1, y likewise; the point is
+  cell·512 + 0x80 + rand8(). It never picks the rect's first row or column, and a one-cell-wide rect would
+  divide by zero (no mission that uses mode 0 has one).
+- **Hover boss** (0x13614 and helpers 0x13d6c, 0x13f9c, 0x141c0, 0x14274): fully decodable; the port follows
+  the code (states 1 bob, 2/3 climb, 4 hover and shoot every 8 frames, 5 chase, 6 back into the area, 7
+  swoop, 8 leave, 99 blow up). Its hp is mp[6] (word 0x9314c). `player_hit_knockback` 0x142c8: direction =
+  atan2 of ((2·boss v − cab v/8)·m + cab v/8·10)/(m + 10) per axis, magnitude = its length; cab speed 0.
+- **Random explosions** (0x46448): each child is explosion_think_c 0x3d9b0 (BLAMMOG 12..23, one frame per
+  game frame, rising +0x36 = (rand8()&7)+5 a frame), z = rand8() & 0x1f, size 0x400 + rand8(); the spawner
+  lives fps_mul(90) frames and makes the rubble when its fps_mul(50) counter passes 0. The rubble write
+  replaces the whole map word (tag and variant too).
+- **HIT CAR set-up** keeps the z that enemy_spawn_init computed at the slot's stale position; the port uses the
+  ground at the target. GANG vehicles get z = ground + hover − 5.
+- **set_target_speed** 0x19ea8: mission vehicles (+0x70 ≠ 0) cruise at word 0xa91d2 (the entry's speed).
+- **0x16dd4** (called for HIT CAR vehicles in straight_road_checks) is an empty function.
+- **The exit terminal's picture** is BAYLINK.IMG: the code passes "tbaylink.img" + 1.
+- **E with no passenger**: the "no pickup ping" test can only see 0, because the HUD clears the ping at the end
+  of each frame and the fare ped sets it after the player's think; so E always clears the target (**GUESS**
+  that this was intended to keep PICK UP).
+- **MAPICONS**: frame 135 (the 32×23 "cursor") is the diamond drawn on the cab or the selected bay, and frame
+  137 (16×16) is a diagonal leader line from the destination point down to its label, not a separate marker.
+  Frames 128..130 are the 4×2 bay dots (0x7f + type).
+- **MISSIL**: the last record of each file has no closing ':'; the loader then parses stale stack bytes after
+  the end of the read (the port stops at the end of the file).
+- **toilet_eject_ped** fires on every frame of the last mission toilet's burst while its frame is still 0
+  (until the next 12 Hz tick), so the last toilet can throw out two or three peds.
+- The port counts game seconds as 38 driving frames, so time spent on the map does not count; the
+  original's game_seconds kept running there, but per_second_update and the mission clock act only once per
+  change of the second, so at most one second was lost on the map anyway.
