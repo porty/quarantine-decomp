@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/image.h"
+#include "world/anim.h"
 #include "world/colormap.h"
 #include "world/level.h"
 
@@ -38,7 +39,11 @@ public:
     void set_view_window(const ViewWindow& w) { view_ = w; }
     // Advances flowing floors (water): the original adds 2 texels per frame;
     // here that is paced at 20 frames per second.
-    void advance(double dt) { flow_ += 0x800 * 20.0 * dt; if (flow_ >= 65536.0) flow_ -= 65536.0; }
+    void advance(double dt) {
+        flow_ += 0x800 * 20.0 * dt;
+        if (flow_ >= 65536.0) flow_ -= 65536.0;
+        animator_.update(dt);
+    }
 
     // Stats from the last frame, for the viewer's caption.
     int cells_drawn() const { return cells_drawn_; }
@@ -86,6 +91,7 @@ private:
     std::array<int, 201> row_div_{};
     double flow_ = 0;
     ViewWindow view_;
+    TextureAnimator animator_;
 };
 
 }  // namespace q

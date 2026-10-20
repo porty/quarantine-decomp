@@ -28,6 +28,7 @@ add_library(quar_engine STATIC
   src/core/palette.cpp
   src/viewer/asset_viewer.cpp
   src/viewer/city_viewer.cpp
+  src/world/anim.cpp
   src/world/bsp.cpp
   src/world/colormap.cpp
   src/world/level.cpp

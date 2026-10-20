@@ -56,7 +56,7 @@ has no SDL dependency. It draws into a 320x200 `Indexed8` and a `Palette`.
 ## Roadmap
 1. ~~Asset library + viewer~~
 2. ~~City viewer: `.MAP`/`.BLK` loading, per-block BSP, far-to-near block renderer, free camera~~
-   (not yet: animated wall textures from `anim%d.dat`, moving geometry, the cockpit view mask)
+   (not yet: moving geometry, the cockpit view mask; texture animation rate is a guess)
 3. Driving: cab physics (decompile 0x1ad98), collisions, cockpit (`CAB.IMG`) and split-screen HUD
 4. Traffic and pedestrians, then weapons and enemies, then fares and missions (`.ENC`, `MISSIL*.IMG`)
 5. Front end: menus, bay and shop screens (`.KPG`), FLI playback, sound effects (VOC), CD music

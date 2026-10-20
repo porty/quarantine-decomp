@@ -48,6 +48,7 @@ void insert_objects(const Block& block, const BlockBsp& bsp, int node, std::vect
 
 Renderer::Renderer(const Level& level) : level_(level) {
     fog_ = build_fog_tables(level_.palette, level_.depth_shade.fog_vga);
+    animator_ = TextureAnimator(level_.texture_anims);
     // build_row_dist_table 0x43ff0: depth divisor per screen row (asymmetric by one).
     row_div_.fill(0);
     for (int r = 101; r < 200; ++r) {
@@ -216,6 +217,7 @@ int Renderer::row_divisor(int y) const {
 
 const Indexed8* Renderer::wall_texture(Style st, uint8_t& flags) const {
     flags = 0;
+    st = animator_.resolve(st);
     if (st.set >= 15) return nullptr;
     const auto& frames = level_.sprite_sets[st.set].frames;
     if (st.sprite >= frames.size()) return nullptr;

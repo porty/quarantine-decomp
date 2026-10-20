@@ -120,3 +120,16 @@ TEST("city: COLLDAT road types parse per city") {
     CHECK(roads > 0);
     CHECK_EQ(t[5][1], 0);  // no SCITY section in the file
 }
+
+TEST("city: anim%d.dat parses and animated styles get remapped") {
+    auto data = open_data();
+    auto anims = q::parse_anim_dat(data.read("anim0.dat"));
+    CHECK(!anims.empty());
+    CHECK(!anims[0].frames.empty());
+    auto lv = q::Level::load(data, 0);
+    int remapped = 0;
+    for (const auto& b : lv.blocks.blocks)
+        for (const auto& v : b.styles)
+            for (const auto& st : v) remapped += st.set >= 0x80;
+    CHECK(remapped > 0);
+}

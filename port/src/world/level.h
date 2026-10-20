@@ -29,6 +29,7 @@ struct Level {
     FloorFlags floor_flags;
     DepthShade depth_shade;
     std::array<uint8_t, 128> road_type{};  // COLLDAT, by map block id
+    std::vector<TextureAnim> texture_anims;  // anim%d.dat
 
     static Level load(const GameData& data, int city);
 

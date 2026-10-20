@@ -168,6 +168,30 @@ FloorFlags parse_floor_dat(std::span<const uint8_t> file) {
     return f;
 }
 
+// load_anim_dat 0x35ed0: up to 30 lines; numbers are two decimal digits.
+std::vector<TextureAnim> parse_anim_dat(std::span<const uint8_t> file) {
+    std::vector<TextureAnim> out;
+    std::string text(file.begin(), file.end());
+    size_t pos = 0;
+    while (pos < text.size() && out.size() < 30) {
+        size_t eol = text.find('\n', pos);
+        std::string line = text.substr(pos, eol == std::string::npos ? std::string::npos : eol - pos);
+        pos = eol == std::string::npos ? text.size() : eol + 1;
+        if (line.empty() || line[0] != 's') continue;
+        TextureAnim a;
+        a.delay_mask = static_cast<uint8_t>(std::atoi(line.c_str() + 1));
+        for (size_t c = line.find(':'); c != std::string::npos && a.frames.size() < 10; c = line.find(':', c + 1)) {
+            int set = std::atoi(line.c_str() + c + 1);
+            if (set == 99) break;
+            size_t comma = line.find(',', c);
+            if (comma == std::string::npos) break;
+            a.frames.push_back({static_cast<uint8_t>(set), static_cast<uint8_t>(std::atoi(line.c_str() + comma + 1))});
+        }
+        out.push_back(std::move(a));
+    }
+    return out;
+}
+
 DepthShade parse_data_dat(std::span<const uint8_t> file) {
     std::string text(file.begin(), file.end());
     std::vector<float> nums;

@@ -114,6 +114,12 @@ struct FloorFlags {  // floor%d.dat: bit0 flowing X, bit1 flowing Y
 };
 FloorFlags parse_floor_dat(std::span<const uint8_t> file);
 
+struct TextureAnim {  // one line of anim%d.dat: "sDD:SS,FF:SS,FF:..."
+    uint8_t delay_mask = 0;     // frame advances on ticks where (tick & mask) == 0
+    std::vector<Style> frames;  // up to 10 (set, sprite); set 99 ends the list
+};
+std::vector<TextureAnim> parse_anim_dat(std::span<const uint8_t> file);
+
 struct DepthShade {  // data%d.dat
     std::array<uint8_t, 3> fog_vga{};      // fog colour, 6-bit
     std::array<float, 3> poly_man_rgb{};   // 0..1

@@ -5,6 +5,7 @@
 #include <string>
 
 #include "assets/img.h"
+#include "world/anim.h"
 
 namespace q {
 
@@ -23,6 +24,8 @@ Level Level::load(const GameData& data, int city) {
     lv.road_type = parse_block_table(data.read("colldat.dat"))[static_cast<size_t>(city)];
     lv.map = parse_map(data.read(files.map));
     lv.blocks = parse_blk(data.read(files.blk));
+    lv.texture_anims = parse_anim_dat(data.read("anim" + n + ".dat"));
+    remap_animated_styles(lv.blocks, lv.texture_flags);
     BspBuilder builder;
     for (const auto& b : lv.blocks.blocks) lv.bsp.push_back(builder.build(b));
 
