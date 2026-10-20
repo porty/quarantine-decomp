@@ -10,6 +10,8 @@
 
 namespace q {
 
+class SoundBank;
+
 enum class Key {
     Left, Right, Up, Down, PageUp, PageDown, Tab, Space, Shift,
     W, A, S, D, Q, E, R, F, Z, X,
@@ -31,6 +33,13 @@ public:
     virtual void update(const KeyState&, double /*dt_seconds*/) {}
     virtual void render(Indexed8& screen, Palette& palette) = 0;
     virtual std::string caption() const { return {}; }
+    // Called when another scene becomes active (stop loops, etc.).
+    virtual void leave() {}
+
+    void attach_sound(SoundBank* s) { sound_ = s; }
+
+protected:
+    SoundBank* sound_ = nullptr;  // may be null (no audio)
 };
 
 }  // namespace q

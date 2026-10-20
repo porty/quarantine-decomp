@@ -126,6 +126,7 @@ void Player::step(const DriveInput& in, const std::vector<ObjectHit>& object_hit
         --nitro_count_;
         speed_ = 700;
         speed_fx_ = 700 << 8;
+        sounds_.push_back(0x1E);  // nitro
     }
     if (in.jump) jump_start(0x20);
 }
@@ -266,6 +267,7 @@ void Player::collide_map() {
     if (hi > 359) hi -= 360;
     if (within(wall_hit_.angle, lo, hi)) {  // head-on
         if (speed_ > 48) take_damage(speed_ >> 7);
+        sounds_.push_back(0x10);  // impact
         vx8_ = vy8_ = 0;
         speed_ = s16(-(speed_ >> 2));
         speed_fx_ = speed_ << 8;

@@ -24,6 +24,7 @@ public:
     void update(const KeyState& keys, double dt) override;
     void render(Indexed8& screen, Palette& palette) override;
     std::string caption() const override;
+    void leave() override;
 
     void load_city(int city);
     Player& player() { return *player_; }

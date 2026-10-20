@@ -16,6 +16,9 @@
 #include <vector>
 
 #include "assets/game_data.h"
+#include "audio/mixer.h"
+#include "audio/sound_bank.h"
+#include "platform/sdl_audio.h"
 #include "platform/sdl_video.h"
 #include "viewer/asset_viewer.h"
 #include "viewer/city_viewer.h"
@@ -30,6 +33,9 @@ struct App {
     std::unique_ptr<q::CityViewer> city_viewer;  // created on first use
     std::unique_ptr<q::DriveScene> drive_scene;  // created on first use
     q::Scene* scene = nullptr;
+    q::SdlAudio audio;
+    q::Mixer mixer{q::SdlAudio::kRate};
+    std::unique_ptr<q::SoundBank> sounds;
     q::KeyState keys;
     uint64_t last_ticks = 0;
     q::Indexed8 screen{q::kScreenW, q::kScreenH};
@@ -41,8 +47,16 @@ struct App {
         return *city_viewer;
     }
     q::DriveScene& drive() {
-        if (!drive_scene) drive_scene = std::make_unique<q::DriveScene>(*data, 0);
+        if (!drive_scene) {
+            drive_scene = std::make_unique<q::DriveScene>(*data, 0);
+            drive_scene->attach_sound(sounds.get());
+        }
         return *drive_scene;
+    }
+    void switch_to(q::Scene* s) {
+        if (s == scene) return;
+        if (scene) scene->leave();
+        scene = s;
     }
 };
 
@@ -134,7 +148,7 @@ void fail(const std::string& msg) {
 }  // namespace
 
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
         fail(std::string("SDL_Init failed: ") + SDL_GetError());
         return SDL_APP_FAILURE;
     }
@@ -142,6 +156,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
     std::string dir = find_data_dir(argc, argv);
     try {
         app->data = std::make_unique<q::GameData>(dir);
+        app->sounds = std::make_unique<q::SoundBank>(*app->data, app->mixer);
         app->asset_viewer = std::make_unique<q::AssetViewer>(*app->data);
         app->scene = app->asset_viewer.get();
         // --city N [--camera x,y,z,heading]: start in the city viewer.
@@ -160,6 +175,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
         // --drive N: start driving the cab in city N.
         if (auto city = arg_value(argc, argv, "--drive"); !city.empty()) {
             app->drive_scene = std::make_unique<q::DriveScene>(*app->data, std::stoi(city));
+            app->drive_scene->attach_sound(app->sounds.get());
             app->scene = app->drive_scene.get();
         }
     } catch (const std::exception& e) {
@@ -183,6 +199,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
         fail("Video init failed: " + err);
         return SDL_APP_FAILURE;
     }
+    if (!app->audio.init()) SDL_Log("No audio device: %s", SDL_GetError());
     *appstate = app.release();
     return SDL_APP_CONTINUE;
 }
@@ -198,9 +215,9 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     app->keys.down[static_cast<size_t>(*key)] = down;
     if (!down || event->key.repeat) return SDL_APP_CONTINUE;
     try {
-        if (*key == q::Key::F5) app->scene = app->asset_viewer.get();
-        else if (*key == q::Key::F6) app->scene = &app->city();
-        else if (*key == q::Key::F7) app->scene = &app->drive();
+        if (*key == q::Key::F5) app->switch_to(app->asset_viewer.get());
+        else if (*key == q::Key::F6) app->switch_to(&app->city());
+        else if (*key == q::Key::F7) app->switch_to(&app->drive());
         else app->scene->key_down(*key);
     } catch (const std::exception& e) {
         fail(e.what());
@@ -222,6 +239,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
         app->last_caption = caption;
     }
     app->video.present(app->screen, app->palette);
+    app->audio.pump(app->mixer);
     return SDL_APP_CONTINUE;
 }
 

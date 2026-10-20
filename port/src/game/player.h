@@ -52,6 +52,8 @@ public:
     bool drowned() const { return drowned_; }
 
     void set_nitro_count(int n) { nitro_count_ = n; }
+    // Sound effect ids raised during the last steps (drained by the scene).
+    std::vector<int> take_sounds() { std::vector<int> s; s.swap(sounds_); return s; }
 
 private:
     int fps_div(int i) const;  // fps_div_table 0x8f9a0: max(1, i*12/fps)
@@ -95,6 +97,7 @@ private:
     int hull_ = 400, armour_ = 0, armour_level_ = 0;  // reset_player_inventory: hull 400 (= 100%)
     int nitro_count_ = 0, nitro_timer_ = 0;
     DoorEvent door_ = DoorEvent::None;
+    std::vector<int> sounds_;
 };
 
 }  // namespace q

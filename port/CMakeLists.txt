@@ -25,6 +25,9 @@ add_library(quar_engine STATIC
   src/assets/img.cpp
   src/assets/lzss.cpp
   src/assets/spr.cpp
+  src/assets/voc.cpp
+  src/audio/mixer.cpp
+  src/audio/sound_bank.cpp
   src/core/palette.cpp
   src/game/cockpit.cpp
   src/game/player.cpp
@@ -55,6 +58,7 @@ endif()
 
 add_executable(quarantine
   src/main.cpp
+  src/platform/sdl_audio.cpp
   src/platform/sdl_video.cpp
 )
 target_link_libraries(quarantine PRIVATE quar_engine quar_sdl)
@@ -84,6 +88,7 @@ if(QUAR_BUILD_TESTS AND NOT EMSCRIPTEN)
     tests/test_city.cpp
     tests/test_renderer.cpp
     tests/test_player.cpp
+    tests/test_audio.cpp
     tests/test_img.cpp
     tests/test_lzss.cpp
     tests/test_spr.cpp

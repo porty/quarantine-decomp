@@ -2,6 +2,8 @@
 
 #include <cstdio>
 
+#include "audio/sound_bank.h"
+
 #include "viewer/city_viewer.h"
 
 namespace q {
@@ -74,6 +76,11 @@ void DriveScene::update(const KeyState& keys, double dt) {
         }
         if (player_->drowned()) load_city(level_->city);
     }
+    auto sounds = player_->take_sounds();
+    if (sound_) {
+        for (int id : sounds) sound_->play(id);
+        sound_->update_engine(player_->speed());
+    }
 }
 
 void DriveScene::render(Indexed8& screen, Palette& palette) {
@@ -89,6 +96,10 @@ void DriveScene::render(Indexed8& screen, Palette& palette) {
     hud.hull = player_->hull();
     hud.view_heading16 = player_->view_heading16();
     cockpit_->compose(mode, view_, hud, screen);
+}
+
+void DriveScene::leave() {
+    if (sound_) sound_->stop_engine();
 }
 
 std::string DriveScene::caption() const {

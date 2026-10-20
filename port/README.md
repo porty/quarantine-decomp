@@ -38,6 +38,8 @@ Options:
   the split-screen HUD panel (notes/cockpit_hud_spec.md): steering wheel, nitro, money and fare timer,
   weapon icon and ammo, armour, hull %, heading strip, radar, target panel; F1/F3 show the side windows.
   Traffic, pedestrians, weapons, fares and missions are not in yet, so those gauges show start values.
+  Sound: the 44 effects of the original (37 shipped) through a software mixer; the engine loop's pitch
+  follows speed as in the original, and wall impacts and nitro play their effects.
 - **F5: asset viewer.** ←/→ steps through assets, ↑/↓ pages sprite frames, Tab switches images/sprites.
   Every IMG, ZZZ and SPR file is shown with the palette the game uses for it.
 - **F6: city viewer (free camera).** W/S move, A/D turn, Q/E strafe, R/F up/down, Shift goes faster, 1-6 switch city
@@ -53,7 +55,8 @@ Options:
 | `src/world/` | `Level` (one city's data), `BspBuilder` (MAKEBSP port), `Renderer`, fog `colormap`, fixed-point trig, `collision` (floor/roof heights, wall sweep) |
 | `src/game/` | Gameplay: `Player` (cab physics, collisions, height), `Cockpit` (CAB.IMG composite, HUD gauges, side windows) |
 | `src/viewer/` | Scenes: `AssetViewer`, `CityViewer`, `DriveScene`. Independent of SDL. |
-| `src/platform/` | SDL3 presentation (320x200 stretched to 4:3, pixel-art scaling) |
+| `src/audio/` | VOC samples, software `Mixer`, `SoundBank` (the game's effect table, engine loop) |
+| `src/platform/` | SDL3 presentation (320x200 stretched to 4:3, pixel-art scaling) and audio output |
 | `src/main.cpp` | SDL3 callback entry point, the same code for native and web |
 | `tests/` | Dependency-free tests. Integration tests are pinned to the Python reference decoders. |
 | `web/shell.html` | Emscripten page template |
