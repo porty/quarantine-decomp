@@ -37,10 +37,9 @@ constexpr int kReaperDz[18] = {0, 1, 2, 3, 2, 1, 1, 1, 1, 1, 0, -1, -2, -3, -3, 
 constexpr int kReaperFrame[17] = {0, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 7, 8, 7, 8, 7, 8};
 // OBLITERATOR climb 0x86458.
 constexpr int kBomberDz[10] = {-4, -6, -8, -10, -10, -8, -6, -4, -2, 99};
-// BACKSTABBER tube positions: arm light 0x87010, covers 0x87018 / frames 0x87028.
+// BACKSTABBER arm-light positions 0x87010 (the covers, 0x87018 / 0x87028, are
+// drawn by the cockpit from the ammo count).
 constexpr int kTubeX[4] = {0, 214, 158, 101};
-constexpr int kCoverX[4] = {0, 198, 143, 81};
-constexpr int kCoverFrame[4] = {0, 3, 2, 1};
 // GROUND ROUND part offsets (0x85d10: dx of MINE4 frame i).
 int groundround_dx(int i) {
     if ((i >= 4 && i <= 7) || i == 9) return 1;
@@ -385,8 +384,7 @@ struct PlayerWeaponCode {
             p.z += (s.rand_.next() & 1) == 0 ? amount : -amount;
             p.x = o.x;
             p.y = o.y;
-            const int a = wrap16((s.rand_.next() & 1) == 0 ? f4a(const_cast<GameObject&>(o)) + 0x5a0
-                                                           : f4a(const_cast<GameObject&>(o)) - 0x5a0);
+            const int a = wrap16((s.rand_.next() & 1) == 0 ? o.lane_dir + 0x5a0 : o.lane_dir - 0x5a0);  // +0x4a
             const int d = s.rand_.next() % 24 + 8;
             SinCos sc = sincos16(a);
             p.x += (sc.s * d) >> 11;
@@ -1514,8 +1512,6 @@ void ObjectSystem::player_ram_objects(const CabState& cab) {
 void ObjectSystem::backstabber_fire(int slot, const CabState& cab) {
     WeaponState& w = weapons_;
     int& ammo = w.inv.ammo[4];
-    (void)kCoverX;
-    (void)kCoverFrame;  // (the cover is drawn from the ammo count by the cockpit)
     w.backstabber_armed = 0;
     w.ow51_light_frame = -1;
     --ammo;
