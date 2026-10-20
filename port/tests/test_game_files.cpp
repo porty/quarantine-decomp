@@ -4,6 +4,7 @@
 
 #include <filesystem>
 
+#include "assets/fli.h"
 #include "assets/game_data.h"
 #include "assets/img.h"
 #include "assets/lzss.h"
@@ -85,5 +86,20 @@ TEST("game: wall banks are 12 frames of 64x64") {
     for (const auto& f : bank.frames) {
         CHECK_EQ(f.w, 64);
         CHECK_EQ(f.h, 64);
+    }
+}
+
+TEST("game: FLI animations decode every frame") {
+    auto data = open_data();
+    const std::pair<const char*, int> files[] = {{"title.fli", 30}, {"intro.fli", 258}, {"end.fli", 201}};
+    for (auto [name, frames] : files) {
+        q::FliDecoder fli(data.read(name));
+        CHECK_EQ(fli.frame_count(), frames);
+        CHECK(fli.seconds_per_frame() > 0.07 && fli.seconds_per_frame() < 0.072);  // 5 jiffies
+        q::Indexed8 img;
+        q::Palette pal;
+        int n = 0;
+        while (fli.next(img, pal)) ++n;
+        CHECK_EQ(n, frames);
     }
 }

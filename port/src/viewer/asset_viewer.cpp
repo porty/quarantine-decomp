@@ -43,6 +43,7 @@ AssetViewer::AssetViewer(const GameData& data) : data_(data) {
     for (const auto& n : data_.list(".img"))
         if (!to_lower(n).starts_with("missil")) images_.push_back(n);
     for (const auto& n : data_.list(".zzz")) images_.push_back(n);
+    for (const auto& n : data_.list(".fli")) images_.push_back(n);
     sprites_ = data_.list(".spr");
     if (data_.exists("font.spr")) font_ = decode_spr(data_.read("font.spr"), PixelOrder::Linear);
     load_current();
@@ -71,6 +72,18 @@ void AssetViewer::handle(ViewerKey key) {
         case ViewerKey::PageUp:
             if (page_starts_.size() > 1) page_starts_.pop_back();
             break;
+    }
+}
+
+void AssetViewer::update(const KeyState&, double dt) {
+    if (!fli_ || mode_ != Mode::Images) return;
+    fli_clock_ += dt;
+    while (fli_clock_ >= fli_->seconds_per_frame()) {
+        fli_clock_ -= fli_->seconds_per_frame();
+        if (!fli_->next(image_, palette_)) {  // loop
+            fli_->rewind();
+            fli_->next(image_, palette_);
+        }
     }
 }
 
@@ -113,6 +126,7 @@ const Palette& AssetViewer::palette_for_sprite(const std::string& name) {
 
 void AssetViewer::load_current() {
     error_.clear();
+    fli_.reset();
     page_starts_ = {0};
     bank_ = {};
     image_.clear();
@@ -120,7 +134,11 @@ void AssetViewer::load_current() {
         if (mode_ == Mode::Images) {
             if (images_.empty()) return;
             const std::string& name = images_[image_index_];
-            if (ends_with(to_lower(name), ".zzz")) {
+            if (ends_with(to_lower(name), ".fli")) {
+                fli_ = std::make_unique<FliDecoder>(data_.read(name));
+                fli_clock_ = 0;
+                fli_->next(image_, palette_);
+            } else if (ends_with(to_lower(name), ".zzz")) {
                 auto z = decode_zzz(data_.read(name));
                 image_ = std::move(z.pixels);
                 palette_ = z.palette;
@@ -192,7 +210,8 @@ void AssetViewer::render(Indexed8& screen, Palette& palette) {
 std::string AssetViewer::caption() const {
     if (mode_ == Mode::Images) {
         if (images_.empty()) return "NO IMAGES";
-        return images_[image_index_] + (error_.empty() ? "" : "  ERROR: " + error_);
+        std::string extra = fli_ ? "  FRAME " + std::to_string(fli_->current()) + "/" + std::to_string(fli_->frame_count()) : "";
+        return images_[image_index_] + extra + (error_.empty() ? "" : "  ERROR: " + error_);
     }
     if (sprites_.empty()) return "NO SPRITES";
     std::string s = sprites_[sprite_index_];

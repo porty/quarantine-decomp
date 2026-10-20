@@ -40,7 +40,7 @@ Options:
   Traffic, pedestrians, weapons, fares and missions are not in yet, so those gauges show start values.
   Sound: the 44 effects of the original (37 shipped) through a software mixer; the engine loop's pitch
   follows speed as in the original, and wall impacts and nitro play their effects.
-- **F5: asset viewer.** ←/→ steps through assets, ↑/↓ pages sprite frames, Tab switches images/sprites.
+- **F5: asset viewer.** ←/→ steps through assets (IMG, ZZZ and the FLI animations, which play), ↑/↓ pages sprite frames, Tab switches images/sprites.
   Every IMG, ZZZ and SPR file is shown with the palette the game uses for it.
 - **F6: city viewer (free camera).** W/S move, A/D turn, Q/E strafe, R/F up/down, Shift goes faster, 1-6 switch city
   (CITY, KCITY, PCITY, JCITY, WCITY, SCITY). It uses the reimplemented renderer: the original's 7x7 cell
@@ -72,4 +72,4 @@ has no SDL dependency. It draws into a 320x200 `Indexed8` and a `Palette`.
 3. ~~Driving: cab physics and collisions, cockpit (`CAB.IMG`) and split-screen HUD~~
    (not yet: message ticker, passenger porthole, weapon firing animations, windscreen splats)
 4. Traffic and pedestrians, then weapons and enemies, then fares and missions (`.ENC`, `MISSIL*.IMG`)
-5. Front end: menus, bay and shop screens (`.KPG`), FLI playback, sound effects (VOC), CD music
+5. Front end: menus, bay and shop screens (`.KPG`), ~~FLI playback~~, ~~sound effects (VOC)~~, CD music
