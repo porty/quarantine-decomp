@@ -26,6 +26,7 @@ add_library(quar_engine STATIC
   src/assets/lzss.cpp
   src/assets/spr.cpp
   src/core/palette.cpp
+  src/game/cockpit.cpp
   src/game/player.cpp
   src/viewer/asset_viewer.cpp
   src/viewer/city_viewer.cpp

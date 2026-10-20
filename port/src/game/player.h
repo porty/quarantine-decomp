@@ -92,7 +92,7 @@ private:
     int water_state_ = 0;
     bool drowned_ = false;
 
-    int hull_ = 100, armour_ = 0, armour_level_ = 0;
+    int hull_ = 400, armour_ = 0, armour_level_ = 0;  // reset_player_inventory: hull 400 (= 100%)
     int nitro_count_ = 0, nitro_timer_ = 0;
     DoorEvent door_ = DoorEvent::None;
 };

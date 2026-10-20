@@ -9,6 +9,7 @@
 
 #include "assets/game_data.h"
 #include "core/scene.h"
+#include "game/cockpit.h"
 #include "game/player.h"
 #include "world/level.h"
 #include "world/renderer.h"
@@ -34,6 +35,8 @@ private:
     std::unique_ptr<Level> level_;
     std::unique_ptr<Renderer> renderer_;
     std::unique_ptr<Player> player_;
+    std::unique_ptr<Cockpit> cockpit_;
+    Indexed8 view_{kScreenW, kScreenH};
     double accumulator_ = 0;
     bool nitro_latch_ = false, jump_latch_ = false;
     int look_ = 0;

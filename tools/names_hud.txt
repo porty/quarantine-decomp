@@ -1,0 +1,44 @@
+# Cockpit / HUD names (see notes/cockpit_hud_spec.md). Existing names in names_core.txt are
+# not overridden; corrections for them are listed in the spec (section 10).
+# --- functions
+2bb24 load_cab_screen_level      # level_start: CAB.IMG -> 0x9331c + 3 pages + HUD panel, overlays, mask(2), hud_mode=2
+2ba88 ldoor_restore_from_mirror  # 0x93340 = row-mirror of 0x93344 (rebuilds LDOOR35 after 0x93340 was used as scratch)
+2c530 cockpit_draw_weapon_overlays # (0: mx_blit3_t all pages / 1: back page) OW sprite per weapon slot+level, table 0x86d00
+2df9c cockpit_ow51_covers        # slot-4 level-2 (OW51): covers over used launcher tubes by ammo 0x915dc
+2e00c cockpit_ow51_cover_blit    # OW51 frame tbl 0x87028[i] at x tbl 0x87018[i], y 124
+2df1c weapon5_launch_cover       # guess: draws cover for fired tube, ammo--, spawns 3e4d8
+2eef0 hud_armour_flash_add       # 0x8ec22 += eax, clamp to word 0x8f7a4
+2f0b0 hud_reset_caches           # invalidate every hud_draw_* cache (forces full redraw)
+2f1c4 hud_reset_target_caches    # 0x8ec20 = 0x87158 = -1
+2f928 hud_blit_3pages_deferred   # mx_blit now + queue (0x8eb50, 10 x 12 bytes) for the next 2 back pages
+2fbbc hud_ticker_set             # ticker message eax (resets position/count)
+2fbdc hud_ticker_set_if_idle     # same, only when no message is running
+2fd88 hud_ticker_set_number      # (msg, offset, value): 3 digits as chars '0'+0x2b (FONT2 red digits)
+34c03 blit_linear150_to_backpage # rows 0..149 of a linear 320x200 buffer -> back page
+4f990 blit_keyed_colour79        # guess: copy image into VGA where existing pixel == 79 ('O')
+4fbfc build_passenger_portrait   # guess: 40x45 passenger picture for the porthole
+50040 cockpit_draw_porthole      # passenger aboard: portrait into CAB porthole (colour 79) or WAYP2#32 + MONI at (8,8)
+50150 cockpit_clear_porthole     # WAYP2 frame 32 at (4,0) on all 3 pages
+2cff0 windscreen_splat_spawn     # (type 0..2, variant/-1) DAMAGE.SPR sequence into list 0x8ea90 (12 entries)
+27258 cockpit_uzi_side_draw      # side views: UZISPR (offscreen_buf) + UZISPR2 arm (back page)
+354b4 screen_flash_white_think   # DAC all (63,63,63) for one frame, then think = dac_set_main_palette
+# --- variables
+93918 hud_redraw_count           # u16 (low word of zone_fx dword): 3 frames of cockpit redraw after F1/F2/F3
+937aa ticker_msg_id              # u16 0 = none; strings table 0x87164
+937a6 ticker_pos                 # u16 scroll position (chars)
+937a2 ticker_count               # u16 completed passes
+87156 target_label_id            # u16 index into 0x87114 (FOR HIRE, REPAIR, ...)
+87154 target_spin_ctr            # u16 arrow spin counter when target distance is 0
+87158 target_label_drawn         # u16 cache (-1 = redraw)
+937c0 target_kind                # u16 0 none, 1 repair, 2 mission, 3 weapon, 4 exit (guess)
+937ae target_pickup_ping         # u16 set by fare code, cleared by hud_draw_target_compass each frame (guess)
+915e4 special_count              # u16 Space item count (starts 250)
+92590 battery_type               # u16 repair-shop battery type (0 none, 1..3)
+92594 battery_charge             # u16 drains in terrain 14/15, shown at (126,142)
+8ec22 armour_flash_ctr           # u16
+93892 ammo_flash_ctr             # u16 >0: ammo digits red
+8ed44 cd_track                   # u16 current CD track (digit at panel 34,30)
+934fe fare_elapsed               # u16 seconds since pickup (clamped to fare_limit)
+93500 fare_limit                 # u16 seconds allowed for the fare
+938e8 fare_value                 # u16 fare money shown while passenger aboard (-10/s after time up)
+8ea90 splat_list                 # 12 x 16 bytes {x, y, seq ptr, step timer}

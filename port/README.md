@@ -34,7 +34,10 @@ Options:
 - **F7: drive mode.** The cab with the original driving model (notes/driving_spec.md), simulated at
   the original's 38 Hz frame rate: ↑ throttle, ↓ brake/reverse, ←/→ steer, Tab nitro, Z jump, Alt blocks
   steering, F1/F2/F3 look left/ahead/right, 1-6 switch city. Walls, map objects (obj%d.dat), floor
-  heights, gravity, lifts, water and bay doors are in; traffic, weapons and the cockpit are not yet.
+  heights, gravity, lifts, water and bay doors are in. The view is through the cockpit (CAB.IMG) with
+  the split-screen HUD panel (notes/cockpit_hud_spec.md): steering wheel, nitro, money and fare timer,
+  weapon icon and ammo, armour, hull %, heading strip, radar, target panel; F1/F3 show the side windows.
+  Traffic, pedestrians, weapons, fares and missions are not in yet, so those gauges show start values.
 - **F5: asset viewer.** ←/→ steps through assets, ↑/↓ pages sprite frames, Tab switches images/sprites.
   Every IMG, ZZZ and SPR file is shown with the palette the game uses for it.
 - **F6: city viewer (free camera).** W/S move, A/D turn, Q/E strafe, R/F up/down, Shift goes faster, 1-6 switch city
@@ -48,7 +51,7 @@ Options:
 | `src/core/` | `Indexed8` framebuffer and blit, VGA `Palette` (stores 6-bit values like the game) |
 | `src/assets/` | `GameData` (case-insensitive file access), `ByteReader`, decoders: `img` (GIF/IMAGEX LZW), `lzss` (+ ZZZ), `spr`, `city` (MAP, BLK, COLLDAT, per-level DAT) |
 | `src/world/` | `Level` (one city's data), `BspBuilder` (MAKEBSP port), `Renderer`, fog `colormap`, fixed-point trig, `collision` (floor/roof heights, wall sweep) |
-| `src/game/` | Gameplay: `Player` (cab physics, collisions, height) |
+| `src/game/` | Gameplay: `Player` (cab physics, collisions, height), `Cockpit` (CAB.IMG composite, HUD gauges, side windows) |
 | `src/viewer/` | Scenes: `AssetViewer`, `CityViewer`, `DriveScene`. Independent of SDL. |
 | `src/platform/` | SDL3 presentation (320x200 stretched to 4:3, pixel-art scaling) |
 | `src/main.cpp` | SDL3 callback entry point, the same code for native and web |
@@ -63,6 +66,7 @@ has no SDL dependency. It draws into a 320x200 `Indexed8` and a `Palette`.
 1. ~~Asset library + viewer~~
 2. ~~City viewer: `.MAP`/`.BLK` loading, per-block BSP, far-to-near block renderer, free camera~~
    (not yet: moving geometry, the cockpit view mask; texture animation rate is a guess)
-3. Driving: ~~cab physics and collisions~~, cockpit (`CAB.IMG`) and split-screen HUD
+3. ~~Driving: cab physics and collisions, cockpit (`CAB.IMG`) and split-screen HUD~~
+   (not yet: message ticker, passenger porthole, weapon firing animations, windscreen splats)
 4. Traffic and pedestrians, then weapons and enemies, then fares and missions (`.ENC`, `MISSIL*.IMG`)
 5. Front end: menus, bay and shop screens (`.KPG`), FLI playback, sound effects (VOC), CD music

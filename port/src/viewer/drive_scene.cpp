@@ -6,7 +6,10 @@
 
 namespace q {
 
-DriveScene::DriveScene(const GameData& data, int city) : data_(data) { load_city(city); }
+DriveScene::DriveScene(const GameData& data, int city)
+    : data_(data), cockpit_(std::make_unique<Cockpit>(data)) {
+    load_city(city);
+}
 
 void DriveScene::load_city(int city) {
     player_.reset();
@@ -74,8 +77,18 @@ void DriveScene::update(const KeyState& keys, double dt) {
 }
 
 void DriveScene::render(Indexed8& screen, Palette& palette) {
-    palette = level_->palette;
-    renderer_->render(player_->camera(), screen);
+    palette = level_->palette;  // the cockpit is shown with the zone palette
+    CockpitMode mode = look_ > 0 ? CockpitMode::LookLeft : look_ < 0 ? CockpitMode::LookRight : CockpitMode::Forward;
+    renderer_->set_view_window(Cockpit::view_window(mode));
+    renderer_->render(player_->camera(), view_);
+
+    HudState hud;
+    hud.steer = player_->steer();
+    hud.nitro_count = player_->nitro_count();
+    hud.nitro_active = player_->nitro_active();
+    hud.hull = player_->hull();
+    hud.view_heading16 = player_->view_heading16();
+    cockpit_->compose(mode, view_, hud, screen);
 }
 
 std::string DriveScene::caption() const {

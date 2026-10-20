@@ -63,7 +63,7 @@ TEST("drive: a head-on wall hit bounces the cab back and costs hull") {
         bounced = s.player().speed() < 0;
     }
     CHECK(bounced);
-    CHECK(s.player().hull() < 100);
+    CHECK(s.player().hull() < 400);
 }
 
 TEST("drive: Z jumps the camera up and it lands back on the street") {
