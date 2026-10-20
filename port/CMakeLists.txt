@@ -96,6 +96,7 @@ if(QUAR_BUILD_TESTS AND NOT EMSCRIPTEN)
     tests/test_renderer.cpp
     tests/test_player.cpp
     tests/test_actors.cpp
+    tests/test_peds.cpp
     tests/test_audio.cpp
     tests/test_img.cpp
     tests/test_lzss.cpp
