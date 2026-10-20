@@ -1,0 +1,40 @@
+#pragma once
+// The UI strings that only the executable holds (notes/text_audio.md "UI
+// strings", out/text/strings.txt), read at run time from the user's
+// SKIPIT.EXE by linear address and pointer table. Nothing here is compiled
+// in: without the executable the ticker shows "MSG <id>", the labels are
+// empty and no password can be entered (the exit terminal says so).
+
+#include <array>
+#include <string>
+
+#include "assets/game_data.h"
+
+namespace q {
+
+struct UiText {
+    bool from_exe = false;  // SKIPIT.EXE found and recognised
+
+    std::array<std::string, 15> ticker;    // table 0x87164 (hud_draw_ticker)
+    std::array<std::string, 5> password;   // table 0x8413c (baylink_check_password)
+    std::array<std::string, 4> place;      // table 0x8c7b4: -, REPAIR BAY, EXIT BAY, WEAPON BAY
+    std::array<std::string, 6> district;   // table 0x8c7dc: the five zones and SCITY
+    std::array<std::string, 5> welcome;    // 0x82c5c..: "WELCOME TO <zone>" (overlay 3)
+    std::string press_key;                 // 0x82c24
+    std::string game_over;                 // 0x82c40
+    // Exit terminal (baylink_frame 0x12f94)
+    std::string term_welcome, term_prompt, term_aborted, term_tunnel, term_external;
+    std::array<std::string, 3> term_fail;  // 1, 2, 3 failed attempts
+    // Overview map (map_draw_panel 0x523ac, map_draw_frame 0x51d38)
+    std::string map_target, map_group, map_human, map_dropoff, map_target_dest;
+    std::string map_current, map_km_fmt, map_parcel, map_rel_fmt, map_time_fmt, map_time0_fmt, map_cash_fmt;
+    std::string yes_hi, yes_lo, no_hi, no_lo;  // "Y"+"ES", "N"+"O" (font pages 1 and 0)
+
+    static UiText load(const GameData& data);
+};
+
+// printf-style substitution of %d (with optional 0 flag and width digits, as
+// the game's format strings use them) for strings that come from the data.
+std::string format_ints(const std::string& fmt, std::initializer_list<int> values);
+
+}  // namespace q

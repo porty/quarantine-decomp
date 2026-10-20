@@ -23,6 +23,8 @@ add_library(quar_engine STATIC
   src/assets/city.cpp
   src/assets/economy.cpp
   src/assets/enemy_enc.cpp
+  src/assets/exe_image.cpp
+  src/assets/fare_text.cpp
   src/assets/fli.cpp
   src/assets/game_data.cpp
   src/assets/img.cpp
@@ -39,6 +41,7 @@ add_library(quar_engine STATIC
   src/game/objects.cpp
   src/game/peds.cpp
   src/game/player.cpp
+  src/game/ui_text.cpp
   src/game/vehicle_ai.cpp
   src/game/weapons.cpp
   src/viewer/asset_viewer.cpp
@@ -101,6 +104,7 @@ if(QUAR_BUILD_TESTS AND NOT EMSCRIPTEN)
     tests/test_actors.cpp
     tests/test_peds.cpp
     tests/test_weapons.cpp
+    tests/test_fares.cpp
     tests/test_audio.cpp
     tests/test_img.cpp
     tests/test_lzss.cpp
