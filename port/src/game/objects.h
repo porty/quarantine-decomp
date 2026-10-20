@@ -16,10 +16,15 @@
 // effects.cpp (explosions, debris, puffs, impacts, windscreen splats) and
 // enemy_weapons.cpp (enemy fire and damage to the cab).
 //
+// The fare ped and the mission actors read and write the campaign's
+// GameState (game/game_state.h): the fare ped hails and flags boarding
+// (peds.cpp), the mission spawners, the thrown package and the bomb's
+// explosions are in mission_actors.cpp (notes/fares_missions_spec.md §3).
+//
 // Not ported yet (each place carries a TODO): street hazards (their map tags
 // hold a pool slot through TagStub so that slot pressure on traffic stays
 // like the original), the trigger-zone guns and launchers, the periodic
-// flyer, the flying AI of PCITY/JCITY and the mission peds.
+// flyer and the flying AI of PCITY/JCITY.
 
 #include <array>
 #include <cstdint>
@@ -28,6 +33,7 @@
 #include "assets/economy.h"
 #include "assets/enemy_enc.h"
 #include "game/actor_art.h"
+#include "game/game_state.h"
 #include "game/rand8.h"
 #include "game/weapons.h"
 #include "world/level.h"
@@ -116,6 +122,14 @@ enum class Think : uint8_t {
     CitygunBullet,     // citygun_bullet_think 0x4db28
     MissileGun,        // 0x4f1fc: the trigger-zone missile gun (street pool, zones 5..9)
     MolotovThrower,    // 0x4cf98: map tag 39 (street pool, invisible)
+    // Mission actors (mission_actors.cpp, fares_missions_spec §3)
+    TossedPackage,     // tossed_package_think 0x32324 (group 0)
+    RandomExplosions,  // random_explosions_think 0x46448: the bomb job's success (group 0)
+    ExplosionC,        // explosion_think_c 0x3d9b0: one of its rising blasts (group 2)
+    MobSpawner,        // 0x20dd4 mad mob, 0x20ac8 zombies, 0x2106c football, 0x212b0 zoo (group 2; kind in +0x3e)
+    ToiletSpawner,     // toilet_mission_spawner_think 0x4f524 (group 2)
+    ToiletInit,        // 0x4e574: the PCITY toilet's init (street pool)
+    Toilet,            // 0x4e430
 };
 
 // One 0x7c-byte record (§1.3, §3.11, §4.11, §7).
@@ -209,21 +223,6 @@ struct CabRelation {
     int dir = 0;       // 0x93834: quantised headings 0 same, 1 opposite, 2 crossing
 };
 
-// The fare globals the waiting fare ped (type 10) reads and writes
-// (notes/fares_missions_spec.md §1.1). The fare system owns them; until it
-// is ported the defaults keep fares on and nobody aboard.
-struct FareLink {
-    bool enabled = true;            // word 0x938dc != 0 (set at level start)
-    bool passenger_aboard = false;  // word 0x88c4c
-    // Written by the ped:
-    int hailed_slot = -1;           // the frame a fare was hailed (state 2 -> 3); the fare logic takes it
-    int fare_limit = 0;             // word 0x93500 = rand8()%10 + 30, set with the hail
-    bool pickup_ping = false;       // word 0x937ae (HUD "PICK UP")
-    int target_x = 0, target_y = 0; // 0x93490 / 0x9348c: the waiting fare
-    bool ready_to_board = false;    // word 0x938da: the cab is stopped in the fare's cell
-    int board_slot = -1;            // word 0x938ca - 1
-};
-
 // What player_hit_ped 0x1dcd4 asks of the cab.
 struct PedHitResult {
     bool hit = false;        // the ped reacted (the cab bumps and its derived speed word halves)
@@ -275,8 +274,29 @@ public:
     // player_hit_ped 0x1dcd4 (class 4 in player_collide_objects).
     PedHitResult player_hit_ped(int slot, const CabState& cab);
 
-    FareLink& fares() { return fares_; }
-    const FareLink& fares() const { return fares_; }
+    // The campaign state the fare ped and the mission actors use. Without an
+    // attached one the system uses its own (fares on, nobody aboard).
+    GameState& game() { return *game_; }
+    const GameState& game() const { return *game_; }
+    void attach_game(GameState* g) { game_ = g ? g : &own_game_; }
+
+    // --- fares and missions (mission_actors.cpp) ---
+    enum class Mob { MadMob, Zombies, Football, Zoo };
+    void despawn(int slot);                        // obj_despawn_release_cell 0x19e58 (street slots)
+    void passenger_eject(const CabState& cab);     // passenger_eject 0x1e720
+    void package_toss(const CabState& cab);        // package_toss 0x3224c
+    int mission_vehicle(int group);                // street_pool_alloc(0,10) + enemy_spawn_init + 0x174ec; -1 if full
+    int vehicle_hover(int type) const;             // ENEMY.ENC vehicle record word 1 (0x936a8[type*5])
+    int ground_at(int x, int y, int z) const { return ground_height(x, y, z); }
+    bool spawn_mob_spawner(Mob kind, int x, int y);   // 0x20d14 / 0x209e8 / 0x20f98 / 0x211dc
+    bool spawn_toilet_spawner(int x, int y);       // toilet_mission_start 0x4f46c
+    int spawn_hover_boss(int x, int y, int hp);    // mission_setup_flyboss 0x13460; -1 if full
+    void bomb_success_explosions();                // 0x466c4
+    void gang_target_next();                       // 0x2fe20: game.gang_target -> the next living gang vehicle
+    int pool_slot(int i) const { return kPoolFirst + i; }  // table 0x930f8
+    void set_toss_sprite(const SpriteBank* b) { toss_ = b; }
+    void player_hit_toilet(int slot, const CabState& cab);  // 0x4e618 (class 7)
+    void backstabber_launch();                     // weapon5_launch_cover 0x2df1c: the charge goes off
 
     // --- weapons (weapons.cpp, effects.cpp, enemy_weapons.cpp) ---
     void set_economy(const Economy& e) { economy_ = e; }  // GAME.ENC weapon records (damage)
@@ -302,8 +322,8 @@ public:
     bool white_flash() const { return white_flash_; }  // screen_flash_white_think: DAC all white
     int count_projectiles() const;  // slots 30..47 in use
     // The mission kill counter (word 0x9390c): kill_count_dec 0x20f44 lowers
-    // it for objects with +0x70 set. Missions are not ported, so it stays 0.
-    int kill_counter() const { return kill_counter_; }
+    // it for objects with +0x70 set.
+    int kill_counter() const { return game_->mission_count; }
 
     const Level& level() const { return level_; }
     const EnemyTables& enemy() const { return enemy_; }
@@ -347,6 +367,17 @@ private:
     void puffs_think(const CabState& cab);       // smoke_puffs_think 0x2412c (fixed slot 3)
     void cockpit_indicators(const CabState& cab);  // the state side of cockpit_indicators_draw 0x143f0
     void draw_part(ArtSet set, int frame, int dx, int dy, bool mirror, int x, int y, int z, int size);
+
+    // --- mission actors (mission_actors.cpp) ---
+    void run_mission_actor(int slot, const CabState& cab);
+    void tossed_package_think(int slot, const CabState& cab);
+    void random_explosions_think(int slot);
+    void mob_spawner_think(int slot);
+    void toilet_spawner_think(int slot);
+    void toilet_think(int slot, const CabState& cab);
+    const SpriteBank* toilet_bank() const;
+    void attack_tail(GameObject& o);    // 0x1a7dc (attack mode 1)
+    void attack_roamer(GameObject& o);  // 0x46e48 (attack mode 6)
 
     // --- enemy weapons (enemy_weapons.cpp) ---
     void enemy_area_effects(GameObject& o);      // 0x1a5e8: SHOCKER wave, CAN-MAN zone
@@ -525,6 +556,10 @@ private:
     void ped_dying(GameObject& o);
     void ped_become_corpse(GameObject& o, int z);
     void ped_mission_count(GameObject& o);
+    void ped_mission_steer(GameObject& o);       // 0x2027c (type 8 mission peds)
+    bool outside_mission_area(const GameObject& o) const;  // ped_outside_area 0x46dac
+    void goal_point(const GameObject& o, int mode, int slot, int& tx, int& ty);  // actor_set_goal's targets
+    void ped_hover_boss(GameObject& o);          // 0x13614 (type 11)
     void ped_draw(const GameObject& o, PedTable t, int index, bool mirror = false, int z_add = 0);
     void ped_draw_walk(GameObject& o, PedTable t, int heading, int reload);
 
@@ -560,7 +595,9 @@ private:
     int frame_count_ = 0;     // drives clock_seconds 0x937cc (18 ticks of 19 Hz = 36 frames)
 
     PedCtx pctx_;
-    FareLink fares_;
+    GameState own_game_;
+    GameState* game_ = &own_game_;
+    const SpriteBank* toss_ = nullptr;  // TOSS%04d.SPR of the current mission (0x8e8a8)
     const CabState* spawn_cab_ = nullptr;  // the cab during run_objects (for the init thinks)
     int draw_owner_ = -1;                  // the slot whose think is queueing billboards
 
@@ -571,7 +608,6 @@ private:
     // Weapons and effects
     Economy economy_;
     WeaponState weapons_;
-    int kill_counter_ = 0;
     std::vector<PlayerOp> player_ops_;
     struct Impact { int x = -1, y = 0, z = 0, seq = 0, step = 0; };  // 0x8e9d0, 4 entries
     std::array<Impact, 4> impacts_{};

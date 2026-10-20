@@ -364,11 +364,11 @@ TEST("peds: a fare waits at its spot, waves, shows on the radar and hails the ca
     q::DriveInput idle;
 
     // Fares off: the spawner holds its pool slot and nothing appears.
-    s.objects().fares().enabled = false;
+    s.game().fares_field = 0;
     s.player().spawn(tx * 512 + 256, (ty - 5) * 512 + 256, 0);
     s.simulate(idle, 80);
     CHECK_EQ(fare_slot(), -1);
-    s.objects().fares().enabled = true;
+    s.game().fares_field = 60;
     s.simulate(idle, 2);
     const int slot = fare_slot();
     CHECK(slot >= 0);
@@ -395,18 +395,23 @@ TEST("peds: a fare waits at its spot, waves, shows on the radar and hails the ca
     bool hailed = false;
     for (int i = 0; i < 3 && !hailed; ++i) {
         s.simulate(idle, 1);
-        hailed = s.objects().fares().hailed_slot == slot;
+        hailed = o.state == 3;
     }
     CHECK(hailed);
-    CHECK_EQ(o.state, 3);
-    CHECK(s.objects().fares().fare_limit >= 30 && s.objects().fares().fare_limit < 40);
+    CHECK(s.game().fare_limit >= 30 && s.game().fare_limit < 40);
+    CHECK_EQ(s.game().fare_elapsed, 0);
+    CHECK(s.game().fare_selector != 0);
     auto sounds = s.objects().take_sounds();
     CHECK(std::any_of(sounds.begin(), sounds.end(), [](int id) { return (id >= 0x18 && id <= 0x1a) || id == 0x2a; }));
-    // Stopped in the cell: ready to board, with the target on the fare.
-    s.simulate(idle, 2);
-    CHECK(s.objects().fares().pickup_ping);
-    CHECK(s.objects().fares().ready_to_board);
-    CHECK_EQ(s.objects().fares().board_slot, slot);
-    CHECK_EQ(s.objects().fares().target_x, o.x);
-    CHECK_EQ(o.state, 3);  // boarding itself is the fare logic's (game_key_commands 0x2cb6c)
+    // Stopped in the cell: the ped flags boarding (the compass shows PICK UP on
+    // the fare), and the next frame game_key_commands opens the map.
+    s.simulate(idle, 1);
+    CHECK_EQ(s.game().fare_ped_slot1, slot + 1);
+    CHECK_EQ(s.game().target_x, o.x);
+    CHECK_EQ(s.fares().hud_target().label, 3);
+    CHECK(s.map() == nullptr);
+    s.simulate(idle, 1);
+    CHECK(s.map() != nullptr);
+    CHECK(s.game().passenger);
+    CHECK_EQ(s.game().map_dialog_state, 2);
 }

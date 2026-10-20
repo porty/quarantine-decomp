@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -48,7 +49,9 @@ struct App {
     }
     q::DriveScene& drive() {
         if (!drive_scene) {
-            drive_scene = std::make_unique<q::DriveScene>(*data, 0);
+            drive_scene = std::make_unique<q::DriveScene>(*data, 1);
+            drive_scene->game().crand.seed(static_cast<uint32_t>(std::time(nullptr)));  // srand(time()) 0x101cc
+            drive_scene->new_game(1);  // a new game starts in zone 1 (DOWNTOWN CORE)
             drive_scene->attach_sound(sounds.get());
         }
         return *drive_scene;
@@ -101,6 +104,11 @@ std::optional<q::Key> map_key(SDL_Keycode k) {
         case SDLK_RETURN: return q::Key::Enter;
         case SDLK_M: return q::Key::M;
         case SDLK_B: return q::Key::B;
+        case SDLK_Y: return q::Key::Y;
+        case SDLK_N: return q::Key::N;
+        case SDLK_T: return q::Key::T;
+        case SDLK_ESCAPE: return q::Key::Escape;
+        case SDLK_BACKSPACE: return q::Key::Backspace;
         default: return std::nullopt;
     }
 }
@@ -175,7 +183,10 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
         }
         // --drive N: start driving the cab in city N.
         if (auto city = arg_value(argc, argv, "--drive"); !city.empty()) {
-            app->drive_scene = std::make_unique<q::DriveScene>(*app->data, std::stoi(city));
+            const int n = std::stoi(city);
+            app->drive_scene = std::make_unique<q::DriveScene>(*app->data, n);
+            app->drive_scene->game().crand.seed(static_cast<uint32_t>(std::time(nullptr)));
+            if (n >= 0 && n < 5) app->drive_scene->new_game(n);  // from the zone's start (SCITY: the debug start)
             app->drive_scene->attach_sound(app->sounds.get());
             app->scene = app->drive_scene.get();
         }
@@ -210,16 +221,23 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     if (event->type == SDL_EVENT_QUIT) return SDL_APP_SUCCESS;
     if (event->type != SDL_EVENT_KEY_DOWN && event->type != SDL_EVENT_KEY_UP) return SDL_APP_CONTINUE;
     bool down = event->type == SDL_EVENT_KEY_DOWN;
-    if (down && event->key.key == SDLK_ESCAPE) return SDL_APP_SUCCESS;
+    if (down && event->key.key == SDLK_ESCAPE && !app->scene->captures_escape()) return SDL_APP_SUCCESS;
     auto key = map_key(event->key.key);
-    if (!key) return SDL_APP_CONTINUE;
-    app->keys.down[static_cast<size_t>(*key)] = down;
+    if (key) app->keys.down[static_cast<size_t>(*key)] = down;
     if (!down || event->key.repeat) return SDL_APP_CONTINUE;
     try {
-        if (*key == q::Key::F5) app->switch_to(app->asset_viewer.get());
-        else if (*key == q::Key::F6) app->switch_to(&app->city());
-        else if (*key == q::Key::F7) app->switch_to(&app->drive());
-        else app->scene->key_down(*key);
+        if (key) {
+            if (*key == q::Key::F5) app->switch_to(app->asset_viewer.get());
+            else if (*key == q::Key::F6) app->switch_to(&app->city());
+            else if (*key == q::Key::F7) app->switch_to(&app->drive());
+            else app->scene->key_down(*key);
+        }
+        // Text entry (the exit terminal): letters (upper case), digits and space.
+        const SDL_Keycode kc = event->key.key;
+        if (kc >= SDLK_A && kc <= SDLK_Z) app->scene->char_input(static_cast<char>('A' + (kc - SDLK_A)));
+        else if (kc >= SDLK_0 && kc <= SDLK_9) app->scene->char_input(static_cast<char>('0' + (kc - SDLK_0)));
+        else if (kc == SDLK_SPACE) app->scene->char_input(' ');
+        else if (!key) app->scene->key_down(q::Key::Count);  // any other key ("press any key")
     } catch (const std::exception& e) {
         fail(e.what());
         return SDL_APP_FAILURE;

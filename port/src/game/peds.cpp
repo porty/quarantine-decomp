@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "game/fares.h"
 #include "game/objects.h"
 #include "world/collision.h"
 #include "world/fixed.h"
@@ -273,7 +274,7 @@ bool ObjectSystem::run_ped_tag_init(int slot) {
             o.variant = o.step = o.wait = 0;
             return true;
         case 60: case 61: case 62: case 63:  // fare_ped_spawn 0x1e62c
-            if (!fares_.enabled) return false;  // the slot is held, the spawner polls again next frame
+            if (!game_->fares_on()) return false;  // the slot is held, the spawner polls again next frame
             ped_init(slot, 10);
             o.state = 2;
             // The original places the fare with whatever cur_road_type the last
@@ -370,7 +371,7 @@ bool ObjectSystem::ped_should_despawn(const GameObject& o, const CabState& cab) 
 void ObjectSystem::ped_think(int slot, const CabState& cab) {
     GameObject& o = obj(slot);
     if (ped_should_despawn(o, cab)) { release(slot); return; }
-    if (o.mission) o.mission = 0;  // mission state 0x9390a is always 0 until missions exist
+    if (game_->mission_state == 0 && o.mission) o.mission = 0;
     PedCtx& c = pctx_;
     c = PedCtx{};
     c.slot = slot;
@@ -412,11 +413,7 @@ void ObjectSystem::ped_think(int slot, const CabState& cab) {
         case 8: ped_walker(o); break;
         case 9: ped_lurker(o); break;
         case 10: ped_fare(o); break;
-        case 11:
-            // TODO(missions): ped_hover_boss 0x13614 (HOVRSET / SLUMLORD, §5.12);
-            // only mission set-up 0x13460 creates it.
-            ped_draw(o, PedTable::Boss, o.frame);
-            break;
+        case 11: ped_hover_boss(o); break;  // 0x13614 (mission_actors.cpp)
         case 12:  // 0x203b8: bomber pose, explodes after +0x2c frames (missions only)
             ped_draw(o, PedTable::Pause, 0);
             if (--o.pause < 1) {  // (only the missions create it)
@@ -574,27 +571,69 @@ void ObjectSystem::ped_turn_toward(GameObject& o) {
     }
 }
 
-// actor_set_goal 0x46ae0 for peds: 2 = the cab, 3 = flee from it.
-void ObjectSystem::ped_set_goal(GameObject& o, int mode) {
-    const CabState& cab = *pctx_.cab;
-    o.goal_mode = mode;
-    int tx = cab.x, ty = cab.y;
-    if (mode == 3) {  // a point 0x300 units away, behind the cab's quadrant, left or right by slot parity
-        const int r = rand_.next() % 20;
-        const int q = heading_quantize4(cab.heading16);
-        int a = q + r * 16 + ((pctx_.slot & 1) ? 0x500 : 0x1040);
-        if (a > 0x1670) a -= 0x1680;
-        SinCos sc = sincos16(a);
-        tx = o.x + ((sc.s * 0x300) >> 11);
-        ty = o.y + ((sc.c * 0x300) >> 11);
+// actor_set_goal 0x46ae0's goal point (shared by vehicles and peds): 0 a
+// random point in the mission rectangle, 1 the mission target, 2 the cab,
+// 3 a point 0x300 units from the actor, behind the cab's quadrant, left or
+// right by slot parity.
+void ObjectSystem::goal_point(const GameObject& o, int mode, int slot, int& tx, int& ty) {
+    const CabState& cab = last_cab_;
+    switch (mode) {
+        case 0: {
+            const MissilRecord& m = game_->missil;
+            const int w = m.x2() - m.x1(), h = m.y2() - m.y1();
+            // (a one-cell-wide rectangle divides by zero in the original; no
+            // mission that uses mode 0 has one)
+            const int rx = w ? rand_.next() % w : (rand_.next(), 0);
+            const int ry = h ? rand_.next() % h : (rand_.next(), 0);
+            tx = (m.x1() + rx + 1) * 512 + 0x80 + rand_.next();
+            ty = (m.y1() + ry + 1) * 512 + 0x80 + rand_.next();
+            return;
+        }
+        case 1: tx = game_->target_x; ty = game_->target_y; return;
+        case 3: {
+            const int r = rand_.next() % 20;
+            const int q = heading_quantize4(cab.heading16);
+            int a = q + r * 16 + ((slot & 1) ? 0x500 : 0x1040);
+            if (a > 0x1670) a -= 0x1680;
+            SinCos sc = sincos16(a);
+            tx = o.x + ((sc.s * 0x300) >> 11);
+            ty = o.y + ((sc.c * 0x300) >> 11);
+            return;
+        }
+        default: tx = cab.x; ty = cab.y; return;
     }
-    // TODO(missions): modes 0 (random point in the mission area) and 1 (mission target).
+}
+
+// actor_set_goal 0x46ae0 for peds.
+void ObjectSystem::ped_set_goal(GameObject& o, int mode) {
+    o.goal_mode = mode;
+    int tx = 0, ty = 0;
+    goal_point(o, mode, pctx_.slot, tx, ty);
     int t = atan2_deg(s16(tx - o.x), s16(o.y - ty)) + 90;
     if (t > 359) t -= 360;
     o.target_heading = t;
     o.turn_sign = turn_dir(o) * 20;  // class 4
     o.goal_x = tx;
     o.goal_y = ty;
+}
+
+// ped_outside_area 0x46dac: the actor's cell is not strictly inside the mission rectangle.
+bool ObjectSystem::outside_mission_area(const GameObject& o) const {
+    const MissilRecord& m = game_->missil;
+    const int cx = o.x / 512, cy = o.y / 512;
+    return !(m.x1() < cx && cx < m.x2() && m.y1() < cy && cy < m.y2());
+}
+
+// ped_mission_steer 0x2027c (type 8 mission peds): turn toward the goal, run
+// from the cab when it looks at them, and go back into the mission area.
+void ObjectSystem::ped_mission_steer(GameObject& o) {
+    if (o.heading != o.target_heading) ped_turn_toward(o);
+    if (o.goal_mode != 3 && o.goal_mode != 2 && ped_in_view(o)) {
+        ped_set_goal(o, 3);
+        o.speed = o.target_speed = 6;
+    }
+    if (outside_mission_area(o)) ped_set_goal(o, 0);
+    else rand_.next();
 }
 
 // ---------------------------------------------------------------------------
@@ -646,8 +685,7 @@ void ObjectSystem::ped_walker(GameObject& o) {
                     ped_road_walk(o);
                 }
             } else {
-                // TODO(missions): ped_mission_steer 0x2027c (steer, flee in view,
-                // back into the mission area).
+                ped_mission_steer(o);
             }
             if (o.cooldown > 0) {
                 --o.cooldown;
@@ -864,8 +902,10 @@ void ObjectSystem::ped_pavement_walker(GameObject& o) {
             o.speed = o.target_speed = 2;
         }
     }
-    if (o.mission) {
-        // TODO(missions): steer toward the goal; ped_outside_area -> actor_set_goal(0).
+    if (o.mission) {  // mission peds (the zombies): toward the goal, back into the mission area
+        if (o.heading != o.target_heading) ped_turn_toward(o);
+        if (outside_mission_area(o)) ped_set_goal(o, 0);
+        else rand_.next();
     }
     if (o.block_lock != 0) {  // never initialised for peds in the original (stale); 0 here
         if (c.block != o.last_block) o.block_lock = 0;
@@ -1083,10 +1123,11 @@ void ObjectSystem::ped_lurker(GameObject& o) {
     }
 }
 
-// Type 10: the fare waiting at a fare spot (0x1f918 state 2, 0x1fa7c state 3),
-// notes/fares_missions_spec.md §1.1. The rest of the fare logic reads FareLink.
+// Type 10: the fare waiting at a fare spot (fare_ped_hail 0x1f918 state 2,
+// fare_ped_wait_board 0x1fa7c state 3), notes/fares_missions_spec.md §1.1.
 void ObjectSystem::ped_fare(GameObject& o) {
     const CabState& cab = *pctx_.cab;
+    GameState& g = *game_;
     if (o.state != 2 && o.state != 3) return;
     if (--o.wait < 1) {  // wave, 10 frames per pose
         o.wait = 10;
@@ -1095,29 +1136,30 @@ void ObjectSystem::ped_fare(GameObject& o) {
     ped_draw(o, PedTable::Fare, o.variant + (o.step & 0xFF));
     const bool in_cell = o.tag_cell >= 0 && cell_index(cab.x, cab.y) == o.tag_cell;  // cab_cell_ptr 0x93310
     if (o.state == 2) {
-        if (fares_.passenger_aboard) release(pctx_.slot);  // one fare at a time
+        if (g.passenger) release(pctx_.slot);  // one fare at a time
         if (in_cell) {  // the cab drove into the fare's cell: it hails
             const int r = rand_.next() % 4;  // taxi_hail_sound 0x4ab7a
             play_sound(r < 3 ? 0x18 + r : 0x2a);
-            fares_.fare_limit = rand_.next() % 10 + 30;
-            fares_.hailed_slot = pctx_.slot;
-            // TODO(fares): hud_ticker_set_if_idle(8), fare_elapsed = 0, word
-            // 0x934fc = 1, progression_next_mission and the fare text id
-            // (fares_missions_spec §1.1); the fare logic takes hailed_slot.
+            g.ticker.set_if_idle(8);  // PASSENGER PICKUP
+            g.fare_elapsed = 0;
+            g.fare_limit = rand_.next() % 10 + 30;  // the time starts now, before boarding (quirk 10)
+            const int k = progression_next_mission(g);
+            g.fare_mission_k = k;
+            g.fare_selector = k == 0 ? g.crand.next() % 80 + 1 : -k;
             o.state = 3;
         }
         return;
     }
-    fares_.pickup_ping = true;
-    if (!fares_.passenger_aboard) {
-        fares_.target_x = o.x;
-        fares_.target_y = o.y;
+    g.pickup_ping = true;  // HUD: PICK UP, the arrow on the fare
+    if (!g.passenger) {
+        g.target_x = o.x;
+        g.target_y = o.y;
     }
     if (in_cell && std::abs(cab.speed) < 10) {
-        fares_.board_slot = pctx_.slot;
-        fares_.ready_to_board = true;
+        g.fare_ped_slot1 = pctx_.slot + 1;
+        g.ready_to_board = true;  // game_key_commands opens the map next frame
     } else {
-        fares_.ready_to_board = false;
+        g.ready_to_board = false;
     }
 }
 

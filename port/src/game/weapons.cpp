@@ -1509,13 +1509,16 @@ void ObjectSystem::player_ram_objects(const CabState& cab) {
 
 // The BACKSTABBER's charge (player_hit_vehicle 0x14a6c): weapon5_launch_cover
 // 0x2df1c, then enemy_destroy. The cab's bump is the caller's.
-void ObjectSystem::backstabber_fire(int slot, const CabState& cab) {
+void ObjectSystem::backstabber_launch() {
     WeaponState& w = weapons_;
-    int& ammo = w.inv.ammo[4];
     w.backstabber_armed = 0;
     w.ow51_light_frame = -1;
-    --ammo;
+    --w.inv.ammo[4];
     if (int t = obj_spawn(Think::ExplosionInFace, 2)) obj(t).frame = 0;  // purely visual
+}
+
+void ObjectSystem::backstabber_fire(int slot, const CabState& cab) {
+    backstabber_launch();
     enemy_destroy(slot, cab);
     obj(slot).state = 3;
     obj(slot).frame = 0;

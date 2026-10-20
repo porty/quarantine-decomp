@@ -98,7 +98,6 @@ void ObjectSystem::level_start() {
     hitflash_.fill(0);
     draw_list_.clear();
     draw_slot_.clear();
-    fares_ = FareLink{};
     phase_ = 0;
     periodic_timer_ = 0;
     // The inventory belongs to the game, not the level; the weapon globals restart.
@@ -156,7 +155,11 @@ void ObjectSystem::release(int slot) {
 void ObjectSystem::spawn_dispatch(const CabState& cab) {
     if (!cab.driving || city_ >= kEnemyLevels) return;  // SCITY never spawns
     if (++phase_ > 4) phase_ = 0;
-    // (nullsub_52fdc; the mission-state gates of PCITY/JCITY/WCITY need missions.)
+    // (nullsub_52fdc.) The scripted missions of PCITY stop all spawning, and
+    // the fly boss stops it in JCITY and WCITY (quirk 11: fare peds too).
+    const int ms = game_->mission_state;
+    if (city_ == 2 && (ms == 1 || ms == 5 || ms == 6 || ms == 8 || ms == 9 || ms == 10 || ms == 11)) return;
+    if ((city_ == 3 || city_ == 4) && ms == 5) return;
     if ((city_ == 2 || city_ == 3) && cab.anim_tick) {
         if (--periodic_timer_ <= 0) {
             periodic_timer_ = 40;
@@ -189,10 +192,6 @@ void ObjectSystem::run_objects(const CabState& cab) {
     white_flash_ = false;
     spawn_cab_ = &cab;
     last_cab_ = cab;
-    // Per-frame outputs of the fare ped: the HUD clears the ping after drawing
-    // it; a hail is an event of this frame.
-    fares_.pickup_ping = false;
-    fares_.hailed_slot = -1;
     // Per-frame counters of player_think that the actors read.
     if (horn_timer_ > 0) --horn_timer_;
     if (cab.anim_tick) {
@@ -229,13 +228,17 @@ void ObjectSystem::run_slot(int s, const CabState& cab) {
         case Think::JumperGen: jumper_gen_think(s, cab); break;
         case Think::Free: case Think::System: break;
         case Think::ScreenFlash: case Think::Explosion: case Think::ExplosionB: case Think::ExplosionRelease:
-        case Think::ExplosionInFace:
+        case Think::ExplosionInFace: case Think::ExplosionC:
             run_effect(s, cab);
             break;
         case Think::EnemyTracer: case Think::Fireball: case Think::EnemyMissile: case Think::DroppedMine:
         case Think::WalkingMine: case Think::PlasmaShell: case Think::ThrownObject: case Think::CityTurret:
         case Think::CitygunBullet: case Think::MissileGun: case Think::MolotovThrower:
             run_enemy_weapon(s, cab);
+            break;
+        case Think::TossedPackage: case Think::RandomExplosions: case Think::MobSpawner: case Think::ToiletSpawner:
+        case Think::ToiletInit: case Think::Toilet:
+            run_mission_actor(s, cab);
             break;
         default: run_player_weapon(s, cab); break;
     }

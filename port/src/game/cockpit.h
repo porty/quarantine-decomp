@@ -41,8 +41,9 @@ struct HudState {
     int battery = 0;            // word 0x92594
     int view_heading16 = 0;     // word 0x9387c
     int target_label = 0;       // index into the label table (0 = FOR HIRE)
-    bool has_target = false;
+    bool has_target = false;    // arrows and distance (target_kind != 0 or the pickup ping)
     int target_dx = 0, target_dy = 0;  // map cells, camera - target
+    std::string ticker;         // this frame's 19 ticker cells (hud_draw_ticker); empty = unchanged
     int cd_track = 0;           // word 0x8ed44
     std::vector<RadarBlip> radar_blips;  // street-pool vehicles and waiting peds (hud_draw_radar 0x2ebec)
 };
@@ -57,6 +58,14 @@ public:
     // Composes the final screen: picture, 3D view through the see-through
     // pixels, gauges, the weapon firing animations and the panel.
     void compose(CockpitMode mode, const Indexed8& view, const HudState& hud, Indexed8& screen);
+
+    // The passenger porthole (cockpit_hud_spec §3.16): cockpit_draw_porthole
+    // 0x50040 with a 40x45 portrait (colour-79 keyed at x 8), or for the
+    // object jobs the WAYP2 ring and a MONI picture; cockpit_clear_porthole
+    // 0x50150 puts the empty ring back.
+    void draw_porthole_portrait(const Indexed8& portrait);
+    void draw_porthole_object(const Indexed8& moni);
+    void clear_porthole();
 
     // cockpit_overlay_think's sprites drawn into the 3D view buffer
     // (windscreen splats from DAMAGE.SPR, the side-gun flashes from OW61).
@@ -78,6 +87,9 @@ private:
     Indexed8 panel_;        // 320x50 HUD panel
     std::vector<uint8_t> mask_;  // see-through pixels of the forward view (canvas colour 0)
     std::array<int, 5> overlay_levels_{-1, -1, -1, -1, -1};
+    enum class Porthole { Empty, Portrait, Object } porthole_ = Porthole::Empty;
+    Indexed8 porthole_img_;
+    void apply_porthole();
 
     SpriteBank cabfont_, font2_, wayp2_, wheel_, radar2_, damage_, ow61_;
     std::array<std::array<SpriteBank, 4>, 5> wradar_;  // weapon icons [slot][level-1]

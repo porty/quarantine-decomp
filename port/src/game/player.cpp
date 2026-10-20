@@ -81,6 +81,22 @@ void Player::spawn(int x, int y, int heading16) {
     probe_y_.fill(y);
 }
 
+// player_place_zone_start 0x310dc (table 0x88b20: cell x, y, z; headings 0x88b74).
+void Player::place_zone_start(int zone) {
+    static constexpr int kStart[6][3] = {{33, 52, 0}, {135, 19, 0}, {15, 45, 0}, {40, 34, 0}, {104, 31, 0}, {3, 1, -200}};
+    static constexpr int kHeading[6] = {90, 90, 90, 90, 90, 0};
+    const size_t z = static_cast<size_t>(std::clamp(zone, 0, 5));
+    spawn(kStart[z][0] * 512 + 256, kStart[z][1] * 512 + 256, kHeading[z] * 16);
+    // (the table's z is where the cab falls from; the port starts on the floor)
+}
+
+// enter_scity 0x2c750: the cab arrives in the tunnel lift at (x*512+256,
+// y*512+128), z -250, heading 0, stopped.
+void Player::place_tunnel(int cell_x, int cell_y) {
+    spawn(cell_x * 512 + 256, cell_y * 512 + 128, 0);
+    cam_z_ = -250;
+}
+
 Camera Player::camera() const {
     return Camera{static_cast<double>(cam_x_), static_cast<double>(cam_y_), static_cast<double>(cam_z_),
                   view_heading_ / 16.0};
@@ -452,7 +468,8 @@ void Player::collide_objects(ObjectSystem& objects) {
         switch (o.cls) {
             case 3: hit_vehicle(objects, s); break;
             case 4: hit_ped(objects, s); break;
-            // TODO(street objects): classes 0, 5, 6, 7, 8, 10 (table 0x26c1c).
+            case 7: objects.player_hit_toilet(s, cab_state()); break;  // 0x4e618
+            // TODO(street objects): classes 0, 5, 6, 8, 10 (table 0x26c1c).
             default: break;
         }
         return;
@@ -574,12 +591,31 @@ void Player::hit_vehicle(ObjectSystem& objects, int slot) {
 // not slow down beyond this frame).
 void Player::hit_ped(ObjectSystem& objects, int slot) {
     const PedHitResult r = objects.player_hit_ped(slot, cab_state());
-    // TODO(missions): r.knockback (the hover boss): player_hit_knockback 0x142c8
-    // (and the armed BACKSTABBER's charge on it).
+    if (r.knockback) { hit_knockback(objects, slot); return; }
     for (int i = 0; i < r.splats; ++i) objects.windscreen_splat_spawn(1, -1);
     if (!r.hit) return;
     bump_start(0);
     speed_ = s16(speed_) >> 1;
+}
+
+// player_hit_knockback 0x142c8: the hover boss pushes the cab away (mass
+// +0x68 against the cab's 10) and stops it; an armed BACKSTABBER facing it
+// blows it up instead.
+void Player::hit_knockback(ObjectSystem& objects, int slot) {
+    GameObject& o = objects.obj(slot);
+    if (objects.weapons().backstabber_armed == 1 && side_of_cab(o) == 1) {
+        objects.backstabber_launch();
+        bump_start(0);
+        o.hp = 0;
+    }
+    const int m = o.mass, px = vx8_ >> 3, py = vy8_ >> 3;
+    const int a = ((o.vx * 2 - px) * m + px * 10) / (m + 10);
+    const int b = ((o.vy * 2 - py) * m + py * 10) / (m + 10);
+    knockback_dir_ = atan2_deg(s16(b), s16(a));
+    knockback_mag_ = static_cast<int>(std::sqrt(static_cast<double>(a * a + b * b)));
+    speed_fx_ = 0;
+    speed_ = 0;
+    o.target_speed = 0;
 }
 
 // player_spin_add 0x32068

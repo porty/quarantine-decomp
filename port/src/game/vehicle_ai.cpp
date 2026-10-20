@@ -84,7 +84,7 @@ void ObjectSystem::vehicle_think(int slot, const CabState& cab) {
 
     const bool fly = flying_type(o);
     if (o.state != 3 && o.state != 13 && !fly) attack_mode_update(o);
-    if (o.mission) o.mission = 0;  // mission state 0x9390a is always 0 until missions exist
+    if (game_->mission_state == 0 && o.mission) o.mission = 0;  // a finished or aborted job releases its actors
     if (!fly && o.state != 3 && o.vmode != 1 && o.state != 13 && c.target_z - o.z > 20) {
         o.target_speed = 0;  // the ground fell away: fall
         o.state = 13;
@@ -191,12 +191,12 @@ void ObjectSystem::rel_to_cab(const GameObject& o) {
 void ObjectSystem::attack_mode_update(GameObject& o) {  // 0x4690c
     switch (o.attack_mode) {
         case 0: attack_assign(o); break;
-        case 1: break;  // TODO(missions): tail 0x1a7dc (set by mission and spawn code)
+        case 1: attack_tail(o); break;  // 0x1a7dc (mission_actors.cpp)
         case 2: attack_ram(o); break;
         case 3: attack_gunner(o); break;
         case 4: front_burst(o); break;  // 0x22894
         case 5: rear_burst(o); break;   // 0x229cc
-        case 6: break;  // TODO(missions): mission roamer 0x46e48
+        case 6: attack_roamer(o); break;  // 0x46e48 (mission_actors.cpp)
         case 7: attack_cab(o); break;
         default: break;
     }
@@ -445,7 +445,7 @@ bool ObjectSystem::in_lane(const GameObject& o) const {
 void ObjectSystem::straight_road_checks(GameObject& o) {  // 0x1a228
     const VehicleCtx& c = ctx_;
     if (o.mission == 2) return;
-    // (mission flag 1 calls 0x16dd4; missions are not ported)
+    // TODO(missions): mission flag 1 (the HIT CAR) calls 0x16dd4 here.
     if (c.kc_lanes || c.c0_lanes) {
         int d;
         if (c.kc_lanes) {
@@ -636,10 +636,11 @@ void ObjectSystem::open_area_drive(GameObject& o) {  // 0x1ab08 (roads 12, 14, 1
     o.turn_sign = turn_dir(o) * 4;
 }
 
-// actor_set_goal 0x46ae0. Only mode 2 (the cab) is reachable from the ported code.
+// actor_set_goal 0x46ae0 (the points are in goal_point, peds.cpp).
 void ObjectSystem::set_goal(GameObject& o, int mode) {
     o.goal_mode = mode;
-    int gx = ctx_.cab->x, gy = ctx_.cab->y;  // TODO(missions): modes 0, 1 and 3
+    int gx = 0, gy = 0;
+    goal_point(o, mode, ctx_.slot, gx, gy);
     int t = atan2_deg(gx - o.x, o.y - gy) + 90;
     if (t > 359) t -= 360;
     o.target_heading = t;

@@ -152,7 +152,7 @@ bool ObjectSystem::touches_player(const GameObject& o, const CabState& cab) cons
 
 void ObjectSystem::kill_count_dec(GameObject& o) {  // 0x20f44
     if (!o.mission) return;
-    kill_counter_ = std::max(kill_counter_ - 1, 0);
+    game_->mission_count = std::max(game_->mission_count - 1, 0);
     o.mission = 0;
 }
 
@@ -353,6 +353,17 @@ void ObjectSystem::run_effect(int slot, const CabState& cab) {
             if (cab.anim_tick) ++o.frame;
             return;
         }
+        case Think::ExplosionC:  // explosion_think_c 0x3d9b0: the bomb job's blasts; every frame, rising
+            if (s8(o.frame) > 11) { kill(slot); return; }
+            o.radius = 0;
+            if (o.frame == 0 && f21(o) != 99 && f3c(o) != 0x291) {
+                f3c(o) = 0x291;
+                sound_at_distance();
+            }
+            draw_big();
+            o.frame = s8(o.frame + 1);
+            o.z = s16(o.z - f36(o));
+            return;
         case Think::ExplosionRelease:  // 0x3db4c
             prologue(false);
             draw_big();

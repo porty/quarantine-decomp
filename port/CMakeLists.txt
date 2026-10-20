@@ -38,6 +38,10 @@ add_library(quar_engine STATIC
   src/game/cockpit.cpp
   src/game/effects.cpp
   src/game/enemy_weapons.cpp
+  src/game/fares.cpp
+  src/game/game_state.cpp
+  src/game/mission_actors.cpp
+  src/game/missions.cpp
   src/game/objects.cpp
   src/game/peds.cpp
   src/game/player.cpp
@@ -47,6 +51,8 @@ add_library(quar_engine STATIC
   src/viewer/asset_viewer.cpp
   src/viewer/city_viewer.cpp
   src/viewer/drive_scene.cpp
+  src/viewer/exit_terminal.cpp
+  src/viewer/map_screen.cpp
   src/world/anim.cpp
   src/world/bsp.cpp
   src/world/colormap.cpp

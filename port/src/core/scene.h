@@ -17,7 +17,7 @@ enum class Key {
     W, A, S, D, Q, E, R, F, Z, X,
     Num1, Num2, Num3, Num4, Num5, Num6,
     F1, F2, F3, F5, F6, F7,
-    Alt, Ctrl, Enter, M, B,
+    Alt, Ctrl, Enter, M, B, Y, N, T, Escape, Backspace,
     Count
 };
 
@@ -30,6 +30,11 @@ class Scene {
 public:
     virtual ~Scene() = default;
     virtual void key_down(Key) {}
+    // Printable characters typed (letters upper-cased), for text entry.
+    virtual void char_input(char) {}
+    // Esc normally quits the program; a scene showing a game screen that uses
+    // Esc (the overview map, the exit terminal) takes it instead.
+    virtual bool captures_escape() const { return false; }
     virtual void update(const KeyState&, double /*dt_seconds*/) {}
     virtual void render(Indexed8& screen, Palette& palette) = 0;
     virtual std::string caption() const { return {}; }

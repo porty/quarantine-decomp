@@ -21,6 +21,9 @@ struct DriveInput {
     bool special = false;       // Space held: the front machine gun
     bool nitro = false;         // Tab, one-shot
     bool jump = false;          // Z, one-shot
+    bool eject = false;         // E, one-shot: drop the passenger or throw the package
+    bool map = false;           // M, one-shot: the overview map
+    bool target_next = false;   // T, one-shot: the next gang member on the compass
     int look = 0;               // +90 (F1, left), 0 (F2), -90 (F3, right); held as a mode
 };
 
@@ -66,6 +69,14 @@ public:
     int look() const { return look_dir_; }
     DoorEvent take_door_event() { DoorEvent e = door_; door_ = DoorEvent::None; return e; }
     bool drowned() const { return drowned_; }
+    int knockback() const { return knockback_mag_; }  // word 0x938f8 (the drop-off needs it 0)
+    // player_take_damage 0x31f88 and player_bump_start 0x31f20 from outside (the bomb in the cab)
+    void damage(int d) { take_damage(d); }
+    void bump(int row) { bump_start(row); }
+    // Places the cab at the zone's start (player_place_zone_start 0x310dc).
+    void place_zone_start(int zone);
+    // enter_scity 0x2c750: at a cell, z -250, heading 0, stopped.
+    void place_tunnel(int cell_x, int cell_y);
 
     void set_nitro_count(int n) { nitro_count_ = n; }
     // Sound effect ids raised during the last steps (drained by the scene).
@@ -86,6 +97,7 @@ private:
     void collide_objects(ObjectSystem& objects);
     void hit_vehicle(ObjectSystem& objects, int slot);
     void hit_ped(ObjectSystem& objects, int slot);
+    void hit_knockback(ObjectSystem& objects, int slot);
     int side_of_cab(const GameObject& o) const;
     void spin_add(int n, int dir);
     void bump_start(int row);

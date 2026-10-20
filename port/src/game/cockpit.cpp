@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "assets/img.h"
+#include "world/fixed.h"
 
 namespace q {
 namespace {
@@ -129,11 +130,43 @@ void Cockpit::rebuild_overlays(const HudState& hud) {
         const Overlay& o = kOverlay[s][static_cast<size_t>(lvl - 1)];
         if (o.file) put(canvas_, overlay_[s][static_cast<size_t>(lvl - 1)], 0, o.x, o.y, true);
     }
+    apply_porthole();
     mask_.assign(static_cast<size_t>(kScreenW) * kPanelY, 0);
     for (int y = 37; y < kPanelY; ++y)
         for (int x = 0; x < kScreenW; ++x)
             mask_[static_cast<size_t>(y) * kScreenW + static_cast<size_t>(x)] = canvas_.at(x, y) == 0;
     overlay_levels_ = hud.weapon_level;
+}
+
+void Cockpit::draw_porthole_portrait(const Indexed8& portrait) {
+    porthole_ = Porthole::Portrait;
+    porthole_img_ = portrait;
+    apply_porthole();
+}
+
+void Cockpit::draw_porthole_object(const Indexed8& moni) {
+    porthole_ = Porthole::Object;
+    porthole_img_ = moni;
+    apply_porthole();
+}
+
+void Cockpit::clear_porthole() {
+    porthole_ = Porthole::Empty;
+    if (!canvas_.px.empty()) put(canvas_, wayp2_, 32, 4, 0, true);  // the empty ring (its inside is colour 79)
+}
+
+// Redraws the porthole after the canvas was rebuilt from CAB.IMG.
+void Cockpit::apply_porthole() {
+    if (canvas_.px.empty()) return;
+    if (porthole_ == Porthole::Object) {
+        put(canvas_, wayp2_, 32, 4, 0, true);
+        if (porthole_img_.w) blit(canvas_, porthole_img_, 8, 8, true);
+    } else if (porthole_ == Porthole::Portrait) {  // blit_keyed_colour79 0x4f990 at x 8 (10 & ~3)
+        put(canvas_, wayp2_, 32, 4, 0, true);
+        for (int y = 0; y < porthole_img_.h && y < kPanelY; ++y)
+            for (int x = 0; x < porthole_img_.w && 8 + x < kScreenW; ++x)
+                if (canvas_.at(8 + x, y) == 79) canvas_.at(8 + x, y) = porthole_img_.at(x, y);
+    }
 }
 
 // Elements drawn with mx_blit3 (persistent on the cockpit picture).
@@ -227,9 +260,9 @@ void Cockpit::draw_panel_gauges(const HudState& hud) {
             static int spin = 0;
             lit = (++spin) & 7;
         } else {
-            int a = static_cast<int>(std::floor(std::atan2(hud.target_dy, hud.target_dx) * 180.0 / 3.14159265358979323846));
-            a = (a + 360) % 360 + (hud.view_heading16 >> 4) + 90 + 11;
-            while (a > 359) a -= 360;
+            int a = atan2_deg(hud.target_dx, hud.target_dy) + (hud.view_heading16 >> 4) + 101;
+            if (a > 359) a -= 360;
+            if (a > 359) a -= 360;
             lit = a / 45;
         }
     }
@@ -242,6 +275,10 @@ void Cockpit::draw_panel_gauges(const HudState& hud) {
     put(panel_, wayp2_, 21, 278, 28, false);
     put(panel_, wayp2_, 22 + (d % 100) / 10, 282, 28, false);
     put(panel_, wayp2_, 22 + d % 10, 286, 28, false);
+
+    // Message ticker (hud_draw_ticker 0x2fc04): 19 FONT2 cells at (4 + 4i, 42), opaque.
+    for (size_t i = 0; i < hud.ticker.size() && i < 19; ++i)
+        put(panel_, font2_, static_cast<unsigned char>(hud.ticker[i]) - 0x20, 4 + 4 * static_cast<int>(i), 42, false);
 
     // CD track digit (34,30).
     put(panel_, cabfont_, hud.cd_track % 10, 34, 30, false);

@@ -1,5 +1,6 @@
 #include "viewer/drive_scene.h"
 
+#include <algorithm>
 #include <cstdio>
 
 #include "audio/sound_bank.h"
@@ -7,12 +8,29 @@
 #include "viewer/city_viewer.h"
 
 namespace q {
+namespace {
+
+constexpr int kNextZone[5] = {3, 2, 0, 4, 1};                                      // word 0x86da0 + 2z (4: the ending)
+constexpr int kTunnelEntry[5][2] = {{3, 1}, {58, 7}, {85, 4}, {90, 2}, {118, 3}};  // 0x86d78
+constexpr int kLiftPhaseEnd = 0x94;  // blockanim_scity_exit_lift: phase > 0x94 -> screen_request 4
+
+}  // namespace
 
 DriveScene::DriveScene(const GameData& data, int city)
-    : data_(data), enemy_(parse_enemy_enc(data.read("enemy.enc"))), cockpit_(std::make_unique<Cockpit>(data)) {
+    : data_(data), enemy_(parse_enemy_enc(data.read("enemy.enc"))), ui_(UiText::load(data)),
+      cockpit_(std::make_unique<Cockpit>(data)) {
     if (data.exists("game.enc")) economy_ = parse_game_enc(data.read("game.enc"));
+    if (data.exists("font.spr")) font_ = decode_spr(data.read("font.spr"), PixelOrder::Linear);
+    game_.ticker.text = ui_.ticker;
+    if (data.exists("game.enc")) game_.cash = economy_.start_cash;
+    game_.zone = std::clamp(city, 0, kNumCities - 1);
+    fares_ = std::make_unique<FareSystem>(data, game_, ui_);
+    fares_->set_economy(economy_);
+    boda_ = std::make_unique<BodaArt>(data);
     inventory_.reset();  // reset_player_inventory: no weapons, the front MG with 250 rounds
-    load_city(city);
+    load_level(game_.zone);
+    Camera start = default_camera(*level_);
+    player_->spawn(static_cast<int>(start.x), static_cast<int>(start.y), static_cast<int>(start.heading * 16));
 }
 
 void DriveScene::give_next_weapon() {
@@ -28,8 +46,11 @@ void DriveScene::give_next_weapon() {
     status_ = buf;
 }
 
-void DriveScene::load_city(int city) {
+// The level's data and actors (load_level, level_start 0x2b704). The cab is
+// placed by the caller.
+void DriveScene::load_level(int city) {
     if (objects_) inventory_ = objects_->weapons().inv;
+    fares_->attach(nullptr, nullptr, nullptr);
     player_.reset();
     objects_.reset();
     art_.reset();
@@ -41,14 +62,85 @@ void DriveScene::load_city(int city) {
     objects_->set_economy(economy_);
     objects_->weapons().inv = inventory_;
     player_ = std::make_unique<Player>(*level_);
-    Camera start = default_camera(*level_);
-    player_->spawn(static_cast<int>(start.x), static_cast<int>(start.y), static_cast<int>(start.heading * 16));
-    player_->set_nitro_count(3);  // PLACEHOLDER until the game state is ported
+    player_->set_nitro_count(3);  // PLACEHOLDER until the shops are ported
+    fares_->attach(level_.get(), objects_.get(), player_.get());
+    if (city < 5) fares_->level_start();
+    apply_porthole();
     accumulator_ = 0;
+    lift_frames_ = 0;
     status_.clear();
 }
 
+void DriveScene::load_city(int city) {
+    fares_->reset_level_state();
+    game_.zone = std::clamp(city, 0, kNumCities - 1);
+    load_level(game_.zone);
+    Camera start = default_camera(*level_);
+    player_->spawn(static_cast<int>(start.x), static_cast<int>(start.y), static_cast<int>(start.heading * 16));
+}
+
+void DriveScene::new_game(int zone) {
+    const CRand rnd = game_.crand;
+    game_ = GameState{};
+    game_.crand = rnd;
+    game_.ticker.text = ui_.ticker;
+    game_.cash = economy_.start_cash;  // GAME.ENC word 0
+    inventory_.reset();
+    if (objects_) objects_->weapons().inv = inventory_;
+    map_.reset();
+    terminal_.reset();
+    enter_zone(zone);
+    player_->set_armour(0, 0);
+}
+
+// leave_scity's level restart and a new game: the zone's level, the cab at
+// its start, the "WELCOME TO <zone>" message until a key is pressed.
+void DriveScene::enter_zone(int zone) {
+    fares_->reset_level_state();
+    game_.zone = std::clamp(zone, 0, 4);
+    load_level(game_.zone);
+    player_->place_zone_start(game_.zone);
+    overlay_ = 3;
+}
+
+void DriveScene::enter_scity() {
+    game_.scity_from_zone = std::clamp(game_.zone, 0, 4);
+    game_.zone = 5;
+    load_level(5);
+    const auto& e = kTunnelEntry[game_.scity_from_zone];
+    player_->place_tunnel(e[0], e[1]);
+    game_.target_kind = 4;  // the compass: EXIT, at the exit lift
+}
+
+void DriveScene::leave_scity() {
+    if (game_.scity_from_zone == 4) {
+        // TODO(ending): play_ending 0x10918 (END.FLI, the slide show, the
+        // epilogue scroller, the credits); then the start menu.
+        status_ = "THE END";
+        new_game(1);
+        return;
+    }
+    enter_zone(kNextZone[game_.scity_from_zone]);
+}
+
+// Hull gone or drowned: GAME OVER (overlay 2) for three seconds, then a new
+// game. TODO(menus): the FOLDERF5/FOLDERF6 screens and the start menu.
+void DriveScene::game_over() {
+    overlay_ = 2;
+    overlay_timer_ = 3 * static_cast<int>(Player::kStepHz);
+}
+
+void DriveScene::apply_porthole() {
+    if (!game_.passenger) { cockpit_->clear_porthole(); return; }
+    if (fares_->porthole_shows_object()) {
+        if (!fares_->moni().frames.empty()) cockpit_->draw_porthole_object(fares_->moni().frames[0]);
+    }
+}
+
 void DriveScene::key_down(Key key) {
+    if (map_) { map_->key_down(key); return; }
+    if (terminal_) { terminal_->key_down(key); return; }
+    if (overlay_ == 3) { overlay_ = 0; return; }  // any key starts the zone
     int k = static_cast<int>(key) - static_cast<int>(Key::Num1);
     if (k >= 0 && k < kNumCities) { load_city(k); return; }
     switch (key) {
@@ -57,6 +149,9 @@ void DriveScene::key_down(Key key) {
         case Key::Alt: alt_pressed_ = true; break;
         case Key::B: give_next_weapon(); break;
         case Key::Z: jump_latch_ = true; break;
+        case Key::E: eject_latch_ = true; break;
+        case Key::M: map_latch_ = true; break;
+        case Key::T: target_latch_ = true; break;
         case Key::F1: look_ = 90; break;
         case Key::F2: look_ = 0; break;
         case Key::F3: look_ = -90; break;
@@ -64,9 +159,15 @@ void DriveScene::key_down(Key key) {
     }
 }
 
+void DriveScene::char_input(char c) {
+    if (terminal_) terminal_->char_input(c);
+}
+
 // The main loop's order (actors_spec §1.2, driving_spec §0): spawn_dispatch
-// sees last frame's cab, the player moves first, then the street pool reacts
-// to the cab's new position; the renderer draws what the thinks queued.
+// sees last frame's cab, the player moves first (missions, then physics,
+// then game_key_commands), then the street pool reacts to the cab's new
+// position; the renderer draws what the thinks queued; hud_update and
+// per_second_update close the frame.
 void DriveScene::step_frame(const DriveInput& in) {
     if ((in.fire && !ctrl_prev_) || ctrl_pressed_) ctrl_latch_ = true;
     if ((in.alt && !alt_prev_) || alt_pressed_) alt_latch_ = true;
@@ -78,30 +179,138 @@ void DriveScene::step_frame(const DriveInput& in) {
     keys.cycle = alt_latch_;
     keys.special = in.special;
     objects_->spawn_dispatch(player_->cab_state());
+    fares_->mission_update(player_->cab_state());  // player_think's first step
     player_->step(in, keys, renderer_->object_hits(), objects_.get());
+    FareKeys fk;
+    fk.eject = in.eject;
+    fk.map = in.map;
+    fk.target_next = in.target_next;
+    fares_->key_commands(fk, player_->cab_state(), player_->knockback());
     ctrl_latch_ = keys.fire && in.fire;  // a consumer cleared it, or the key is up
     alt_latch_ = keys.cycle && in.alt;
     objects_->run_objects(player_->cab_state());
     for (const PlayerOp& op : objects_->take_player_ops()) player_->apply(op);
     objects_->end_frame();
+    const CabState cab = player_->cab_state();
+    fares_->hud_frame(cab, !cab.anim_tick);
+    ++frames_;
+    const int seconds = frames_ / static_cast<int>(Player::kStepHz);
+    if (seconds != game_.game_seconds) {
+        game_.game_seconds = seconds;
+        fares_->per_second_update();
+    }
+}
+
+void DriveScene::after_frame() {
+    switch (fares_->take_porthole_event()) {
+        case PortholeEvent::Clear: cockpit_->clear_porthole(); break;
+        case PortholeEvent::Draw: apply_porthole(); break;
+        case PortholeEvent::None: break;
+    }
+    if (game_.screen_request == 2) { open_map(fares_->map_mode()); return; }
+    const DoorEvent door = player_->take_door_event();
+    switch (door) {
+        case DoorEvent::Repair:
+        case DoorEvent::WeaponKing:
+            // TODO(bays): bay_sequence 0x1101c and the shop screens. Until
+            // then the door shows the bay's name for two seconds.
+            bay_message_ = ui_.place[door == DoorEvent::Repair ? 1 : 3];
+            overlay_timer_ = 2 * static_cast<int>(Player::kStepHz);
+            status_ = "bay screens not ported yet";
+            break;
+        case DoorEvent::ExitTerminal:
+            if (sound_) sound_->stop_engine();
+            terminal_ = std::make_unique<ExitTerminal>(data_, ui_, game_.zone);
+            return;
+        case DoorEvent::Teleport: break;  // zone_teleport: no shipped door has these types
+        case DoorEvent::None: break;
+    }
+    if (game_.zone == 5) {  // the exit lift
+        const CabState cab = player_->cab_state();
+        if (level_->map.at(cab.x >> 9, cab.y >> 9).block() == 8) {
+            if (++lift_frames_ > kLiftPhaseEnd) { leave_scity(); return; }
+        } else {
+            lift_frames_ = 0;
+        }
+    }
+    if (overlay_ != 2 && (player_->hull() <= 0 || player_->drowned())) game_over();
+}
+
+void DriveScene::open_map(int mode) {
+    if (sound_) sound_->stop_engine();
+    map_ = std::make_unique<MapScreen>(data_, *fares_, *boda_, player_->cab_state(), mode);
+}
+
+void DriveScene::close_map() {
+    fares_->take_porthole_event();  // (map_leave's: handled here, with the map's palette)
+    if (game_.passenger && !fares_->porthole_shows_object())
+        cockpit_->draw_porthole_portrait(build_porthole_portrait(*boda_, game_.look, map_->palette()));
+    else
+        apply_porthole();
+    map_.reset();
+    look_ = 0;  // hud_mode 2, look_dir 0
+}
+
+void DriveScene::close_terminal() {
+    const bool granted = terminal_->result() == ExitTerminal::Result::Granted;
+    terminal_.reset();
+    if (granted) enter_scity();
+}
+
+void DriveScene::step_sub_screen() {
+    if (map_) {
+        map_->step();
+        if (map_->done()) close_map();
+    } else if (terminal_) {
+        terminal_->step();
+        if (terminal_->result() != ExitTerminal::Result::Running) close_terminal();
+    }
 }
 
 void DriveScene::simulate(const DriveInput& in, int n) {
     for (int i = 0; i < n; ++i) {
+        if (map_ || terminal_) { step_sub_screen(); continue; }
+        overlay_ = overlay_ == 3 ? 0 : overlay_;  // nobody presses a key in a headless run
+        if (overlay_ == 2) {
+            if (--overlay_timer_ <= 0) { ++games_over_; overlay_ = 0; new_game(1); overlay_ = 0; }
+            continue;
+        }
         step_frame(in);
         renderer_->advance(1.0 / Player::kStepHz);
         // The original detects map-object contacts while rendering; keep the
         // records fresh for headless runs by rendering into a scratch buffer.
         static Indexed8 scratch(kScreenW, kScreenH);
         renderer_->render(player_->camera(), scratch, &objects_->draw_list());
+        after_frame();
     }
 }
 
 void DriveScene::update(const KeyState& keys, double dt) {
+    if (map_ || terminal_) {
+        if (map_) {
+            map_->update(keys, dt);
+            if (map_->done()) close_map();
+        } else {
+            terminal_->update(keys, dt);
+            if (sound_)
+                for (int id : terminal_->take_sounds()) sound_->play(id);
+            if (terminal_->result() != ExitTerminal::Result::Running) close_terminal();
+        }
+        if (sound_)
+            for (int id : objects_->take_sounds()) sound_->play(id);
+        accumulator_ = 0;
+        return;
+    }
+    if (overlay_ == 3) { accumulator_ = 0; return; }  // waiting for a key
     accumulator_ += dt;
     const double step = 1.0 / Player::kStepHz;
-    while (accumulator_ >= step) {
+    while (accumulator_ >= step && !map_ && !terminal_) {
         accumulator_ -= step;
+        if (overlay_ == 2) {
+            if (--overlay_timer_ <= 0) { ++games_over_; overlay_ = 0; new_game(1); }
+            continue;
+        }
+        if (overlay_timer_ > 0) --overlay_timer_;
         DriveInput in;
         in.up = keys.held(Key::Up);
         in.down = keys.held(Key::Down);
@@ -112,36 +321,60 @@ void DriveScene::update(const KeyState& keys, double dt) {
         in.special = keys.held(Key::Space);
         in.nitro = nitro_latch_;
         in.jump = jump_latch_;
+        in.eject = eject_latch_;
+        in.map = map_latch_;
+        in.target_next = target_latch_;
         in.look = look_;
-        nitro_latch_ = jump_latch_ = false;
+        nitro_latch_ = jump_latch_ = eject_latch_ = map_latch_ = target_latch_ = false;
         step_frame(in);
         renderer_->advance(step);
-        switch (player_->take_door_event()) {
-            case DoorEvent::Repair: status_ = "REPAIR BAY"; break;
-            case DoorEvent::WeaponKing: status_ = "WEAPON KING"; break;
-            case DoorEvent::ExitTerminal: status_ = "EXIT TERMINAL"; break;
-            case DoorEvent::Teleport: status_ = "TELEPORT"; break;
-            case DoorEvent::None: break;
-        }
-        if (player_->drowned()) load_city(level_->city);
+        after_frame();
     }
     auto sounds = player_->take_sounds();
     for (int id : objects_->take_sounds()) sounds.push_back(id);
     if (sound_) {
         for (int id : sounds) sound_->play(id);
-        sound_->update_engine(player_->speed());
-        sound_->set_loop(0, objects_->weapons().loop_a);  // the saw (sound_loopA/B)
-        sound_->set_loop(1, objects_->weapons().loop_b);
+        if (!map_ && !terminal_) {
+            sound_->update_engine(player_->speed());
+            sound_->set_loop(0, objects_->weapons().loop_a);  // the saw (sound_loopA/B)
+            sound_->set_loop(1, objects_->weapons().loop_b);
+        }
+    }
+}
+
+// The centre-screen messages (cockpit_hud_spec §5.3): FONT.SPR glyphs drawn
+// into the 3D view at (96,88) and (96,96), so they show through the windscreen.
+void DriveScene::draw_centre_text(Indexed8& view) const {
+    auto line = [&](const std::string& s, int x, int y) {
+        for (char c : s) {
+            const int f = static_cast<unsigned char>(c) - 0x20;
+            if (f < 0 || static_cast<size_t>(f) >= font_.frames.size()) continue;
+            const Indexed8& g = font_.frames[static_cast<size_t>(f)];
+            blit(view, g, x, y, true);
+            x += g.w;
+            if (x > kScreenW) { x = 0; y += 8; }
+        }
+    };
+    if (overlay_ == 3) {
+        line(ui_.welcome[static_cast<size_t>(std::clamp(game_.zone, 0, 4))], 96, 88);
+        line(ui_.press_key, 96, 96);
+    } else if (overlay_ == 2) {
+        line(ui_.game_over, 96, 88);
+    } else if (overlay_timer_ > 0 && !bay_message_.empty()) {
+        line(bay_message_, 96, 88);
     }
 }
 
 void DriveScene::render(Indexed8& screen, Palette& palette) {
+    if (map_) { map_->render(screen, palette); return; }
+    if (terminal_) { terminal_->render(screen, palette); return; }
     palette = level_->palette;  // the cockpit is shown with the zone palette
     if (objects_->white_flash()) palette.vga.fill(63);  // screen_flash_white_think: the DAC all white
     CockpitMode mode = look_ > 0 ? CockpitMode::LookLeft : look_ < 0 ? CockpitMode::LookRight : CockpitMode::Forward;
     renderer_->set_view_window(Cockpit::view_window(mode));
     renderer_->render(player_->camera(), view_, &objects_->draw_list());
     cockpit_->draw_view_sprites(view_, objects_->screen_sprites());  // splats, side-gun flashes
+    draw_centre_text(view_);
 
     HudState hud;
     hud.steer = player_->steer();
@@ -163,6 +396,17 @@ void DriveScene::render(Indexed8& screen, Palette& palette) {
     hud.ow51_light_frame = w.ow51_light_frame;
     hud.ow51_light_x = w.ow51_light_x;
     hud.weapon_blits = objects_->hud_blits();
+    // Money, the fare meter and timer, the compass, the ticker (fares.h).
+    hud.money = game_.cash;
+    hud.passenger = game_.passenger;
+    hud.fare_value = game_.fare_value;
+    hud.fare_seconds_left = game_.fare_limit - game_.fare_elapsed;
+    const HudTarget& t = fares_->hud_target();
+    hud.target_label = t.label;
+    hud.has_target = t.active;
+    hud.target_dx = t.dx;
+    hud.target_dy = t.dy;
+    hud.ticker = fares_->ticker_cells();
     cockpit_->compose(mode, view_, hud, screen);
 }
 
@@ -171,17 +415,20 @@ void DriveScene::leave() {
 }
 
 std::string DriveScene::caption() const {
-    char buf[260];
+    if (map_) return "overview map";
+    if (terminal_) return "exit terminal";
+    char buf[320];
     Camera c = player_->camera();
     const Inventory& inv = objects_->weapons().inv;
     const int w = inv.current;
     std::snprintf(buf, sizeof buf,
-                  "%s  speed %d  hull %d  nitro %d  x %.0f y %.0f z %.0f  cars %d  peds %d  weapon %d.%d ammo %d  mg %d  "
-                  "shots %d  %s",
-                  city_name(level_->city), player_->speed(), player_->hull(), player_->nitro_count(), c.x, c.y, c.z,
+                  "%s  $%d  speed %d  hull %d  x %.0f y %.0f z %.0f  cars %d  peds %d  weapon %d.%d ammo %d  "
+                  "fare %s mission %d/%d state %d  %s",
+                  city_name(level_->city), game_.cash, player_->speed(), player_->hull(), c.x, c.y, c.z,
                   objects_->count_vehicles(), objects_->count_peds(), w, w >= 0 ? inv.level[static_cast<size_t>(w)] : 0,
-                  w >= 0 ? inv.ammo[static_cast<size_t>(w)] : 0, inv.ammo[Inventory::kSpecial],
-                  objects_->count_projectiles(), status_.c_str());
+                  w >= 0 ? inv.ammo[static_cast<size_t>(w)] : 0, game_.passenger ? "aboard" : "-",
+                  game_.mission_progress & 0x7f, game_.zone < 5 ? kZoneMissions[game_.zone] : 0, game_.mission_state,
+                  status_.c_str());
     return buf;
 }
 
