@@ -1,0 +1,415 @@
+#include "game/player.h"
+
+#include <algorithm>
+
+#include "world/fixed.h"
+
+namespace q {
+namespace {
+
+// accel_table at 0x852a8, indexed by speed >> 5. The game does not bound the
+// index: past entry 17 it reads the following data, which repeats
+// (13228, 9, 0, 0) from entry 20. Reproduced deliberately (driving_spec §3.1).
+int accel(int i) {
+    static constexpr int kTable[18] = {48, 64, 96, 128, 112, 112, 96, 96, 80, 80, 64, 64, 48, 32, 32, 32, 16, 0};
+    if (i < 18) return kTable[i];
+    if (i < 20) return 0;
+    static constexpr int kTail[4] = {13228, 9, 0, 0};
+    return kTail[(i - 20) % 4];
+}
+
+// Camera bump rows at 0x88b90; index 0 unused, 99 terminates.
+constexpr int kBump[5][16] = {
+    {0, 8, -4, 4, -8, 10, -10, 3, -10, 5, -2, 4, -2, 2, 0, 99},
+    {0, -10, 10, -8, 8, -6, 6, -4, 4, -2, 2, -1, 1, 0, 0, 99},
+    {0, -6, 6, -4, 2, -6, 2, 4, -2, 2, 2, 99, 99, 99, 99, 99},
+    {0, 2, -2, 1, 1, -2, 1, -1, 99, 99, 99, 99, 99, 99, 99, 99},
+    {0, 5, 4, 3, 2, 1, -1, -2, -4, -5, -3, -2, 2, 99, 99, 99},
+};
+
+// Bay-door wall textures per city (0x8625c): (set, sprite, type).
+struct Door { uint8_t set, sprite, type; };
+const std::vector<Door>& doors(int city) {
+    static const std::vector<Door> kDoors[kNumCities] = {
+        {{5, 2, 1}, {5, 3, 1}, {5, 4, 4}, {5, 5, 4}, {12, 6, 3}, {12, 7, 3}},
+        {{5, 2, 1}, {5, 3, 1}, {10, 6, 3}, {10, 7, 3}, {10, 9, 4}, {10, 10, 4}},
+        {{2, 6, 3}, {2, 7, 3}, {3, 8, 1}, {3, 9, 1}, {3, 10, 4}, {3, 11, 4}},
+        {{3, 0, 1}, {3, 1, 1}, {2, 8, 3}, {2, 9, 3}, {2, 10, 4}, {2, 11, 4}},
+        {{1, 2, 1}, {1, 3, 1}, {1, 6, 3}, {1, 7, 3}, {1, 4, 4}, {1, 5, 4}},
+        {},
+    };
+    return kDoors[city];
+}
+
+int16_t s16(int v) { return static_cast<int16_t>(v); }
+
+int wrap_heading(int h) {
+    if (h >= 0x1670) h -= 0x1680;
+    if (h < 0) h += 0x1680;
+    return h;
+}
+
+// "a within (lo, hi)" as written in player_collide_map: wraps when lo >= hi.
+bool within(int a, int lo, int hi) { return lo < hi ? (lo < a && a < hi) : (lo < a || a < hi); }
+
+}  // namespace
+
+Player::Player(const Level& level) : level_(level) {}
+
+int Player::fps_div(int i) const { return i == 0 ? 0 : std::max(1, i * 12 / kFps); }
+int Player::fps_mul(int i) const { return std::max(1, i * kFps / 12); }
+
+void Player::spawn(int x, int y, int heading16) {
+    x8_ = x * 8;
+    y8_ = y * 8;
+    cam_x_ = x;
+    cam_y_ = y;
+    heading_ = view_heading_ = wrap_angle(heading16);
+    speed_fx_ = speed_ = steer_ = vx8_ = vy8_ = 0;
+    knockback_mag_ = spin_frames_ = 0;
+    airborne_ = false;
+    vz_ = 0;
+    bump_step_ = 0;
+    water_state_ = 0;
+    drowned_ = false;
+    door_ = DoorEvent::None;
+    // Start on the highest floor under the cab, eye 20 units above it.
+    int ground = level_.ground_z(x, y);
+    cam_z_ = eye_target_ = ground - 20;
+    probe_x_.fill(x);  // wall_probes_reset 0x25d10
+    probe_y_.fill(y);
+}
+
+Camera Player::camera() const {
+    return Camera{static_cast<double>(cam_x_), static_cast<double>(cam_y_), static_cast<double>(cam_z_),
+                  view_heading_ / 16.0};
+}
+
+void Player::step(const DriveInput& in, const std::vector<ObjectHit>& object_hits) {
+    if (nitro_timer_) --nitro_timer_;
+    jump_counter_ = jump_counter_ == 0 ? fps_mul(1) : jump_counter_ - 1;  // divider 0x93934
+
+    // player_apply_spin 0x32008
+    if (spin_frames_) {
+        heading_ = wrap_heading(heading_ + (spin_dir_ == 1 ? 16 : -16) * spin_frames_);
+        --spin_frames_;
+    }
+    // player_apply_knockback 0x25d7c
+    if (knockback_mag_) {
+        SinCos sc = sincos16(knockback_dir_ * 16);
+        x8_ += s16((sc.s * knockback_mag_) >> 15);
+        y8_ += s16((knockback_mag_ * sc.c) >> 15);
+        knockback_mag_ = std::max(0, knockback_mag_ - fps_div(128));
+    }
+
+    drive_physics(in, object_hits);
+    block_triggers();
+    bump_update();
+    terrain_effects();
+
+    // F1/F2/F3 look direction and the view heading (0x1b340)
+    look_dir_ = in.look;
+    view_heading_ = heading_ + 16 * look_dir_;
+    if (view_heading_ > 0x1670) view_heading_ -= 0x1680;
+    if (view_heading_ < 0) view_heading_ += 0x1680;
+
+    // Hazard cells (COLLDAT 14/15) without protection: 1 damage every fps_mul(4)+1 frames.
+    int road = level_.road_type[static_cast<size_t>(level_.map.at(cam_x_ >> 9, cam_y_ >> 9).block())];
+    static int hazard_counter = 0;
+    if (road == 14 || road == 15) {
+        if (--hazard_counter < 0) { take_damage(1); hazard_counter = fps_mul(4); }
+    }
+
+    // game_key_commands 0x2cb64: nitro (Tab) and jump (Z)
+    if (in.nitro && nitro_count_ > 0 && nitro_timer_ == 0) {
+        nitro_timer_ = 40;
+        --nitro_count_;
+        speed_ = 700;
+        speed_fx_ = 700 << 8;
+    }
+    if (in.jump) jump_start(0x20);
+}
+
+// player_drive_physics 0x1ad98
+void Player::drive_physics(const DriveInput& in, const std::vector<ObjectHit>& hits) {
+    constexpr int ca = 256;  // |cos(drift)| >> 3 with drift always 0
+    if (in.up) {
+        int a = (ca * accel(std::max(0, speed_ >> 5))) / kFps;
+        speed_fx_ += a;
+        if (speed_fx_ < 0) speed_fx_ += a;  // double force while still rolling backwards
+    } else if (in.down) {
+        speed_fx_ += (-1000 / kFps) * 64;
+        if (speed_fx_ < -100 * 256) speed_fx_ = -100 * 256;
+    } else {  // coast: 1 speed unit per frame, not fps-scaled
+        if (speed_fx_ < 0) { speed_fx_ += 256; if (speed_fx_ > 0) speed_fx_ = 0; }
+        if (speed_fx_ > 0) { speed_fx_ -= 256; if (speed_fx_ < 0) speed_fx_ = 0; }
+    }
+    if (speed_fx_ < -100 * 256) speed_fx_ = -100 * 256;
+    speed_ = s16(speed_fx_ >> 8);
+
+    // Steering: rate and centring per game-second, independent of speed; + = left.
+    const int r = 1000 / kFps, ctr = 1536 / kFps;
+    if (!in.alt && in.left) {
+        steer_ = std::min(steer_ + r, 480);
+        if (steer_ < 0) { steer_ += ctr; if (steer_ > 0) steer_ = 0; }
+    } else if (!in.alt && in.right) {
+        steer_ = std::max(steer_ - r, -480);
+        if (steer_ > 0) { steer_ -= ctr; if (steer_ < 0) steer_ = 0; }
+    } else {
+        if (steer_ > 0) { steer_ -= ctr; if (steer_ < 0) steer_ = 0; }
+        if (steer_ < 0) { steer_ += ctr; if (steer_ > 0) steer_ = 0; }
+    }
+
+    heading_ = wrap_heading(heading_ + ((speed_ * steer_ / kFps) >> 6));
+    SinCos sc = sincos16(heading_);
+    vy8_ = s16((sc.c * speed_ / kFps) >> 7);
+    vx8_ = s16((sc.s * speed_ / kFps) >> 7);
+
+    collide_prep(hits);
+    collide_map();
+    y8_ += vy8_;
+    x8_ += vx8_;
+    cam_x_ = x8_ >> 3;
+    cam_y_ = y8_ >> 3;
+}
+
+// player_collide_prep 0x25e30: react to the first map object in contact.
+void Player::collide_prep(const std::vector<ObjectHit>& hits) {
+    slide_dx8_ = slide_dy8_ = 0;
+    const ObjectHit* hit = nullptr;
+    for (const auto& h : hits) {
+        if ((speed_ > 0 && h.view_z > 0 && h.view_z < 100) || (speed_ < 0 && h.view_z > -100 && h.view_z < 0)) {
+            hit = &h;
+            break;
+        }
+    }
+    if (!hit) return;
+    int page = level_.city == 2 ? hit->page : 0;
+    int b = 0;
+    if (page >= 0 && static_cast<size_t>(page) < level_.object_behaviour.size()) {
+        const auto& line = level_.object_behaviour[static_cast<size_t>(page)];
+        if (hit->sprite < static_cast<int>(line.size())) b = line[static_cast<size_t>(hit->sprite)];
+    }
+    SinCos sc = sincos16(heading_);
+    switch (b) {
+        case 4: case 5: case 6: {  // slide sideways, away from the object
+            int s = s16(b == 4 ? speed_ >> 2 : b == 5 ? speed_ : speed_ * 2);
+            int vx0 = hit->view_x;
+            bool plus_r = (s > 0 && vx0 < 0) || (s <= 0 && vx0 > 0);
+            int dx, dy;
+            if (plus_r) { dx = (-((sc.c * s) / kFps)) >> 7; dy = ((sc.s * s) / kFps) >> 7; }
+            else        { dx = ((sc.c * s) / kFps) >> 7;    dy = (-((sc.s * s) / kFps)) >> 7; }
+            x8_ += dx;
+            y8_ += dy;
+            slide_dx8_ = dx;
+            slide_dy8_ = dy;
+            break;
+        }
+        case 7:  // stop dead
+            speed_ = 0;
+            speed_fx_ = 0;
+            break;
+        case 8:  // stop and bounce back at about half speed
+            speed_ = s16((speed_ >> 1) - speed_);
+            speed_fx_ = speed_ << 8;
+            break;
+        case 9:  // tree: drag, but never below 60 (it can jump up to 60)
+            if (speed_fx_ > 0xA00) {
+                speed_fx_ -= fps_div(200) * 50;
+                if (speed_fx_ < 0x3C00) speed_fx_ = 0x3C00;
+            }
+            break;
+        default:  // 0 none; 1-3 jumps are not implemented by the game
+            break;
+    }
+}
+
+// player_collide_map 0x260c8: 5 probes 120 units ahead, swept against walls.
+void Player::collide_map() {
+    wall_hit_ = WallHit{};
+    int ex, ey;
+    if (knockback_mag_) {
+        SinCos sc = sincos16(knockback_dir_ * 16);
+        ex = s16((sc.s * knockback_mag_) >> 15) + vx8_ + slide_dx8_;
+        ey = s16((sc.c * knockback_mag_) >> 15) + vy8_ + slide_dy8_;
+    } else {
+        ex = vx8_ + slide_dx8_;
+        ey = vy8_ + slide_dy8_;
+    }
+    if (ex == 0 && ey == 0) return;
+    int mdir = compass_deg(ex, ey) * 16;
+    const int offsets[5] = {-400, 400, -0xD0, 0xD0, 0};
+    std::array<int, 5> px{}, py{};
+    for (size_t i = 0; i < 5; ++i) {
+        SinCos sc = sincos16(wrap_angle(mdir + offsets[i]));
+        px[i] = ((sc.s * 120) >> 11) + (x8_ >> 3);
+        py[i] = ((sc.c * 120) >> 11) + (y8_ >> 3);
+    }
+    int hit_index = -1;
+    for (size_t i = 0; i < 5; ++i) {
+        int dx = s16(px[i] - probe_x_[i]), dy = s16(py[i] - probe_y_[i]);
+        if ((dx || dy) && collide_sweep_block_walls(level_, px[i], py[i], -dx, -dy, cam_z_, wall_hit_)) {
+            hit_index = static_cast<int>(i);
+            break;
+        }
+    }
+    if (hit_index < 0) {
+        probe_x_ = px;
+        probe_y_ = py;
+        return;
+    }
+    y8_ += wall_hit_.push_dy8;
+    x8_ += wall_hit_.push_dx8;
+    knockback_mag_ = 0;
+    int md = mdir >> 4, lo = md - 45, hi = md + 45;
+    if (lo < 0) lo += 360;
+    if (hi > 359) hi -= 360;
+    if (within(wall_hit_.angle, lo, hi)) {  // head-on
+        if (speed_ > 48) take_damage(speed_ >> 7);
+        vx8_ = vy8_ = 0;
+        speed_ = s16(-(speed_ >> 2));
+        speed_fx_ = speed_ << 8;
+    } else {  // glancing: turn 5 degrees (probe 0 left, every other probe right: original quirk)
+        heading_ = wrap_heading(heading_ + (hit_index == 0 ? 0x50 : -0x50));
+    }
+}
+
+// player_block_triggers 0x316c0: lifts, water, eye height, gravity, jumps.
+void Player::block_triggers() {
+    MapCell cell = level_.map.at(cam_x_ >> 9, cam_y_ >> 9);
+    int block = cell.block();
+    int road = level_.road_type[static_cast<size_t>(block)];
+
+    if (water_state_ >= 1) {  // sinking after landing in water (COLLDAT 16)
+        int g = lowest_ground(level_, cam_x_, cam_y_) - 20;
+        if (g < cam_z_) { water_state_ = 2; speed_fx_ = 0; }
+        cam_z_ += 2;
+        if (g + 50 < cam_z_) drowned_ = true;
+        return;
+    }
+
+    // Lifts: JCITY blocks 0x67/0x70, PCITY block 0x29; 2 units per frame.
+    bool lift = (level_.city == 3 && (block == 0x67 || block == 0x70)) || (level_.city == 2 && block == 0x29);
+    int mx = cam_x_ % 512, my = cam_y_ % 512;
+    if (lift && mx >= 8 && mx <= 0x1F8 && my >= 8 && my <= 0x1F8) {
+        int top = (level_.city == 3 && block == 0x67) ? -92 : -200;
+        if (cam_z_ <= top) return;
+        cam_z_ -= 2;
+        if (cam_z_ < top) cam_z_ = top + 10;
+        return;
+    }
+
+    // Eye target: highest floor (not above the eye) under 4 corners and the centre.
+    const int corners[4] = {heading_ - 400, heading_ + 400, heading_ + 0x9B0, heading_ + 0xCD0};
+    int t = 0;
+    for (int k = 0; k < 4; ++k) {
+        SinCos sc = sincos16(wrap_angle(corners[k]));
+        int h = floor_height_below(level_, cam_x_ + ((sc.s * 100) >> 11), cam_y_ + ((sc.c * 100) >> 11), cam_z_) - 20;
+        if (h < eye_target_ - 20) h = eye_target_;
+        t = k == 0 ? h : std::min(t, h);
+    }
+    int hc = floor_height_below(level_, cam_x_, cam_y_, cam_z_) - 20;
+    if (hc < t) t = hc;
+    eye_target_ = t;
+
+    if (airborne_ && jump_phase_ < 0) {  // head bump on a roof while rising
+        int r = roof_height_above(level_, cam_x_, cam_y_, cam_z_);
+        if (r && cam_z_ - r < 50) { vz_ = 0; jump_phase_ = 1; }
+    }
+
+    auto landed_check = [&] {
+        if (road == 16 && water_state_ == 0) water_state_ = 1;
+    };
+    if (!airborne_) {
+        if (eye_target_ > cam_z_ && water_state_ != 2) {
+            vz_ += fps_div(160);  // gravity
+        } else {
+            vz_ = 0;
+            cam_z_ = eye_target_;  // snap up (steps, landing)
+            landed_check();
+        }
+        cam_z_ += vz_ >> 6;
+        if (cam_z_ > eye_target_) {
+            cam_z_ = eye_target_;
+            vz_ = 0;
+            landed_check();
+        }
+    } else if (jump_phase_ < 0) {  // rising
+        cam_z_ -= vz_ >> 6;
+        if (jump_counter_ == 0) vz_ -= 192;
+        if (vz_ < 0) { vz_ = 0; jump_phase_ = 1; }
+    } else {  // falling
+        cam_z_ += vz_ >> 6;
+        if (vz_ < 0x300) vz_ += 192;
+        if (cam_z_ >= eye_target_) {
+            if (--jump_bounces_ <= 0) {
+                cam_z_ = eye_target_;
+                airborne_ = false;
+            } else {
+                if (bump_step_ == 0) { bump_row_ = 4; bump_step_ = 1; }
+                airborne_ = false;
+                cam_z_ = eye_target_;
+                jump_phase_ = -1;
+                vz_ = jump_bounces_ * 2;
+            }
+        }
+    }
+}
+
+// player_bump_update 0x31eac
+void Player::bump_update() {
+    if (!bump_step_) return;
+    cam_z_ += kBump[bump_row_][bump_step_];
+    if (--bump_counter_ < 0) {
+        if (bump_step_ + 1 >= 16 || kBump[bump_row_][bump_step_ + 1] == 99) {
+            bump_step_ = 0;
+        } else {
+            ++bump_step_;
+            bump_counter_ = fps_div(1);
+        }
+    }
+}
+
+// player_terrain_effects 0x26514: camera lag and bay doors.
+void Player::terrain_effects() {
+    if (speed_ < 0) return;
+    cam_x_ -= vx8_ >> 3;
+    cam_y_ -= vy8_ >> 3;
+    if (!wall_hit_.recorded) return;
+    int hd = heading_ >> 4, lo = hd - 30, hi = hd + 30;
+    if (lo < 0) lo += 360;
+    if (hi > 359) hi -= 360;
+    for (const Door& d : doors(level_.city)) {
+        if (d.set != wall_hit_.style.set || d.sprite != wall_hit_.style.sprite || !within(wall_hit_.angle, lo, hi)) continue;
+        wall_hit_ = WallHit{};
+        speed_ = speed_fx_ = 0;
+        door_ = d.type == 3   ? DoorEvent::WeaponKing
+                : d.type == 4 ? DoorEvent::ExitTerminal
+                : d.type >= 10 ? DoorEvent::Teleport
+                               : DoorEvent::Repair;
+        return;
+    }
+}
+
+// player_take_damage 0x31f88
+void Player::take_damage(int d) {
+    if (armour_) {
+        armour_ -= d;
+        static constexpr int kShift[4] = {0, 1, 2, 3};
+        d >>= kShift[std::clamp(armour_level_, 0, 3)];
+        if (d < 0) d = 0;
+        if (armour_ <= 0) armour_ = armour_level_ = 0;
+    }
+    hull_ = std::max(0, hull_ - d);
+}
+
+// player_jump_start 0x31f44
+void Player::jump_start(int n) {
+    if (airborne_) return;
+    vz_ = n << 4;
+    airborne_ = true;
+    jump_phase_ = -1;
+    jump_bounces_ = (n << 4) >> 3;
+}
+
+}  // namespace q

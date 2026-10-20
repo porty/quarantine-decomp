@@ -25,6 +25,7 @@ Level Level::load(const GameData& data, int city) {
     lv.map = parse_map(data.read(files.map));
     lv.blocks = parse_blk(data.read(files.blk));
     lv.texture_anims = parse_anim_dat(data.read("anim" + n + ".dat"));
+    lv.object_behaviour = parse_obj_dat(data.read("obj" + n + ".dat"));
     remap_animated_styles(lv.blocks, lv.texture_flags);
     BspBuilder builder;
     for (const auto& b : lv.blocks.blocks) lv.bsp.push_back(builder.build(b));

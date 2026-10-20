@@ -27,6 +27,13 @@ struct ViewWindow {
     int x0 = 0, x1 = kScreenW, y0 = 0, y1 = kScreenH;
 };
 
+// A map object seen near the camera during the last render (render_draw_list
+// 0x40a7c): the driving code reacts to the first one on the next frame.
+struct ObjectHit {
+    int view_x, view_z;  // lateral (+ right), depth
+    int page, sprite;
+};
+
 struct ViewPoint {
     int16_t x, z;  // lateral (right is +), depth
 };
@@ -47,6 +54,8 @@ public:
 
     // Stats from the last frame, for the viewer's caption.
     int cells_drawn() const { return cells_drawn_; }
+    // Objects within 50 units laterally and 100 units in depth (either side).
+    const std::vector<ObjectHit>& object_hits() const { return object_hits_; }
     size_t items_drawn() const { return items_.size(); }
 
 private:
@@ -92,6 +101,7 @@ private:
     double flow_ = 0;
     ViewWindow view_;
     TextureAnimator animator_;
+    std::vector<ObjectHit> object_hits_;
 };
 
 }  // namespace q

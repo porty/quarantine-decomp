@@ -98,6 +98,7 @@ ViewPoint Renderer::xform_local(int lx, int ly, int16_t off_x, int16_t off_z) co
 void Renderer::render(const Camera& cam, Indexed8& screen) {
     setup_view(cam);
     items_.clear();
+    object_hits_.clear();
     cells_drawn_ = 0;
     for (const auto& d : kCellOrder) collect_cell(d[0], d[1]);
 
@@ -516,6 +517,9 @@ void Renderer::draw_object(const DrawItem& item, Indexed8& screen) {
     const Indexed8& spr = frames[o.sprite];
 
     ViewPoint v = xform_local(o.x, o.y, item.off_x, item.off_z);
+    // Contact test, before any culling (the player filters by speed sign).
+    if (v.x > -50 && v.x < 50 && v.z > -100 && v.z < 100 && v.z != 0)
+        object_hits_.push_back({v.x, v.z, o.page, o.sprite});
     if (v.z <= 12) return;
     int sx = proj_x(v.x, v.z), sy = proj_y(o.z, cam_z_, v.z);
     int k = (o.size << 10) / v.z;

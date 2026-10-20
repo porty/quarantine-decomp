@@ -14,7 +14,8 @@ enum class Key {
     Left, Right, Up, Down, PageUp, PageDown, Tab, Space, Shift,
     W, A, S, D, Q, E, R, F, Z, X,
     Num1, Num2, Num3, Num4, Num5, Num6,
-    F1, F2,
+    F1, F2, F3, F5, F6, F7,
+    Alt, Ctrl, Enter, M,
     Count
 };
 

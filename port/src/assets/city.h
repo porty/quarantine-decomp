@@ -120,6 +120,12 @@ struct TextureAnim {  // one line of anim%d.dat: "sDD:SS,FF:SS,FF:..."
 };
 std::vector<TextureAnim> parse_anim_dat(std::span<const uint8_t> file);
 
+// obj%d.dat (load_obj_dat 0x2bc70): one line of digits per object sprite page,
+// until a line starting with 'O' or 'E'. Digit = collision behaviour:
+// 0 none, 1-3 jumps (unimplemented in the game), 4-6 slide, 7 stop, 8 stop &
+// bounce, 9 tree.
+std::vector<std::vector<uint8_t>> parse_obj_dat(std::span<const uint8_t> file);
+
 struct DepthShade {  // data%d.dat
     std::array<uint8_t, 3> fog_vga{};      // fog colour, 6-bit
     std::array<float, 3> poly_man_rgb{};   // 0..1

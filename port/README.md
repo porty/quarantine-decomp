@@ -26,13 +26,18 @@ copyrighted game files. Public builds should let players supply their own files.
 Options:
 - `--data PATH`: the game directory. Otherwise `$QUARANTINE_DATA` is used, then `../extracted/Q` and nearby paths are tried.
 - `--show NAME`: start on a particular IMG, ZZZ or SPR file.
+- `--drive N` (0-5): start driving the cab in city N.
 - `--city N` (0-5): start in the city viewer, optionally with `--camera x,y,z,heading` (world units; heading in degrees, 0 = +y).
 - `--screenshot FILE.bmp`: render one frame headlessly and exit. Use `SDL_VIDEO_DRIVER=dummy` to run without a window.
 
 ## Current state
-- **F1: asset viewer.** ←/→ steps through assets, ↑/↓ pages sprite frames, Tab switches images/sprites.
+- **F7: drive mode.** The cab with the original driving model (notes/driving_spec.md), simulated at
+  the original's 38 Hz frame rate: ↑ throttle, ↓ brake/reverse, ←/→ steer, Tab nitro, Z jump, Alt blocks
+  steering, F1/F2/F3 look left/ahead/right, 1-6 switch city. Walls, map objects (obj%d.dat), floor
+  heights, gravity, lifts, water and bay doors are in; traffic, weapons and the cockpit are not yet.
+- **F5: asset viewer.** ←/→ steps through assets, ↑/↓ pages sprite frames, Tab switches images/sprites.
   Every IMG, ZZZ and SPR file is shown with the palette the game uses for it.
-- **F2: city viewer.** W/S move, A/D turn, Q/E strafe, R/F up/down, Shift goes faster, 1-6 switch city
+- **F6: city viewer (free camera).** W/S move, A/D turn, Q/E strafe, R/F up/down, Shift goes faster, 1-6 switch city
   (CITY, KCITY, PCITY, JCITY, WCITY, SCITY). It uses the reimplemented renderer: the original's 7x7 cell
   ring order, per-block BSP built exactly like the game's MAKEBSP, affine wall columns, perspective floor
   spans, sky, map objects and the 16 depth-fog colour maps. See `../notes/renderer_spec.md`.
@@ -42,8 +47,9 @@ Options:
 |---|---|
 | `src/core/` | `Indexed8` framebuffer and blit, VGA `Palette` (stores 6-bit values like the game) |
 | `src/assets/` | `GameData` (case-insensitive file access), `ByteReader`, decoders: `img` (GIF/IMAGEX LZW), `lzss` (+ ZZZ), `spr`, `city` (MAP, BLK, COLLDAT, per-level DAT) |
-| `src/world/` | `Level` (one city's data), `BspBuilder` (MAKEBSP port), `Renderer`, fog `colormap`, fixed-point trig |
-| `src/viewer/` | Scenes: `AssetViewer`, `CityViewer`. Independent of SDL. |
+| `src/world/` | `Level` (one city's data), `BspBuilder` (MAKEBSP port), `Renderer`, fog `colormap`, fixed-point trig, `collision` (floor/roof heights, wall sweep) |
+| `src/game/` | Gameplay: `Player` (cab physics, collisions, height) |
+| `src/viewer/` | Scenes: `AssetViewer`, `CityViewer`, `DriveScene`. Independent of SDL. |
 | `src/platform/` | SDL3 presentation (320x200 stretched to 4:3, pixel-art scaling) |
 | `src/main.cpp` | SDL3 callback entry point, the same code for native and web |
 | `tests/` | Dependency-free tests. Integration tests are pinned to the Python reference decoders. |
@@ -57,6 +63,6 @@ has no SDL dependency. It draws into a 320x200 `Indexed8` and a `Palette`.
 1. ~~Asset library + viewer~~
 2. ~~City viewer: `.MAP`/`.BLK` loading, per-block BSP, far-to-near block renderer, free camera~~
    (not yet: moving geometry, the cockpit view mask; texture animation rate is a guess)
-3. Driving: cab physics (decompile 0x1ad98), collisions, cockpit (`CAB.IMG`) and split-screen HUD
+3. Driving: ~~cab physics and collisions~~, cockpit (`CAB.IMG`) and split-screen HUD
 4. Traffic and pedestrians, then weapons and enemies, then fares and missions (`.ENC`, `MISSIL*.IMG`)
 5. Front end: menus, bay and shop screens (`.KPG`), FLI playback, sound effects (VOC), CD music

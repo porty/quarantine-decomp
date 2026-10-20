@@ -1,0 +1,90 @@
+#include "viewer/drive_scene.h"
+
+#include <cstdio>
+
+#include "viewer/city_viewer.h"
+
+namespace q {
+
+DriveScene::DriveScene(const GameData& data, int city) : data_(data) { load_city(city); }
+
+void DriveScene::load_city(int city) {
+    player_.reset();
+    renderer_.reset();
+    level_ = std::make_unique<Level>(Level::load(data_, city));
+    renderer_ = std::make_unique<Renderer>(*level_);
+    player_ = std::make_unique<Player>(*level_);
+    Camera start = default_camera(*level_);
+    player_->spawn(static_cast<int>(start.x), static_cast<int>(start.y), static_cast<int>(start.heading * 16));
+    player_->set_nitro_count(3);  // PLACEHOLDER until the game state is ported
+    accumulator_ = 0;
+    status_.clear();
+}
+
+void DriveScene::key_down(Key key) {
+    int k = static_cast<int>(key) - static_cast<int>(Key::Num1);
+    if (k >= 0 && k < kNumCities) { load_city(k); return; }
+    switch (key) {
+        case Key::Tab: nitro_latch_ = true; break;
+        case Key::Z: jump_latch_ = true; break;
+        case Key::F1: look_ = 90; break;
+        case Key::F2: look_ = 0; break;
+        case Key::F3: look_ = -90; break;
+        default: break;
+    }
+}
+
+void DriveScene::simulate(const DriveInput& in, int n) {
+    for (int i = 0; i < n; ++i) {
+        player_->step(in, renderer_->object_hits());
+        renderer_->advance(1.0 / Player::kStepHz);
+        // The original detects map-object contacts while rendering; keep the
+        // records fresh for headless runs by rendering into a scratch buffer.
+        static Indexed8 scratch(kScreenW, kScreenH);
+        renderer_->render(player_->camera(), scratch);
+    }
+}
+
+void DriveScene::update(const KeyState& keys, double dt) {
+    accumulator_ += dt;
+    const double step = 1.0 / Player::kStepHz;
+    while (accumulator_ >= step) {
+        accumulator_ -= step;
+        DriveInput in;
+        in.up = keys.held(Key::Up);
+        in.down = keys.held(Key::Down);
+        in.left = keys.held(Key::Left);
+        in.right = keys.held(Key::Right);
+        in.alt = keys.held(Key::Alt);
+        in.nitro = nitro_latch_;
+        in.jump = jump_latch_;
+        in.look = look_;
+        nitro_latch_ = jump_latch_ = false;
+        player_->step(in, renderer_->object_hits());
+        renderer_->advance(step);
+        switch (player_->take_door_event()) {
+            case DoorEvent::Repair: status_ = "REPAIR BAY"; break;
+            case DoorEvent::WeaponKing: status_ = "WEAPON KING"; break;
+            case DoorEvent::ExitTerminal: status_ = "EXIT TERMINAL"; break;
+            case DoorEvent::Teleport: status_ = "TELEPORT"; break;
+            case DoorEvent::None: break;
+        }
+        if (player_->drowned()) load_city(level_->city);
+    }
+}
+
+void DriveScene::render(Indexed8& screen, Palette& palette) {
+    palette = level_->palette;
+    renderer_->render(player_->camera(), screen);
+}
+
+std::string DriveScene::caption() const {
+    char buf[200];
+    Camera c = player_->camera();
+    std::snprintf(buf, sizeof buf, "%s  speed %d  steer %d  hull %d  nitro %d  x %.0f y %.0f z %.0f  %s",
+                  city_name(level_->city), player_->speed(), player_->steer(), player_->hull(),
+                  player_->nitro_count(), c.x, c.y, c.z, status_.c_str());
+    return buf;
+}
+
+}  // namespace q

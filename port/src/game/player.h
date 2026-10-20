@@ -1,0 +1,100 @@
+#pragma once
+// The player's cab: input, speed, steering, collisions and eye height,
+// stepped at the original's fast-machine rate (notes/driving_spec.md).
+// One step = one original frame at 38 Hz with fps_measure = 28.
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+#include "world/collision.h"
+#include "world/level.h"
+#include "world/renderer.h"
+
+namespace q {
+
+struct DriveInput {
+    bool up = false, down = false, left = false, right = false;  // held
+    bool alt = false;           // weapon cycle: blocks steering for the frame
+    bool nitro = false;         // Tab, one-shot
+    bool jump = false;          // Z, one-shot
+    int look = 0;               // +90 (F1, left), 0 (F2), -90 (F3, right); held as a mode
+};
+
+enum class DoorEvent { None, Repair, WeaponKing, ExitTerminal, Teleport };
+
+class Player {
+public:
+    static constexpr double kStepHz = 38.0;
+    static constexpr int kFps = 28;  // fps_measure for 38 Hz (driving_spec §2)
+
+    explicit Player(const Level& level);
+
+    // Places the cab at a world position facing a heading (1/16 degree).
+    void spawn(int x, int y, int heading16);
+
+    // One original frame. object_hits are the renderer's records from the
+    // previous frame (map objects in contact range).
+    void step(const DriveInput& in, const std::vector<ObjectHit>& object_hits);
+
+    // Render camera: position lags the physics by one frame when moving forward.
+    Camera camera() const;
+    int view_heading16() const { return view_heading_; }
+
+    // State for the HUD
+    int speed() const { return speed_; }
+    int steer() const { return steer_; }
+    int hull() const { return hull_; }
+    int nitro_count() const { return nitro_count_; }
+    bool nitro_active() const { return nitro_timer_ > 0; }
+    int look() const { return look_dir_; }
+    DoorEvent take_door_event() { DoorEvent e = door_; door_ = DoorEvent::None; return e; }
+    bool drowned() const { return drowned_; }
+
+    void set_nitro_count(int n) { nitro_count_ = n; }
+
+private:
+    int fps_div(int i) const;  // fps_div_table 0x8f9a0: max(1, i*12/fps)
+    int fps_mul(int i) const;  // fps_mul_table 0x8f790: max(1, i*fps/12)
+
+    void drive_physics(const DriveInput& in, const std::vector<ObjectHit>& hits);
+    void collide_prep(const std::vector<ObjectHit>& hits);
+    void collide_map();
+    void block_triggers();
+    void bump_update();
+    void terrain_effects();
+    void take_damage(int d);
+    void jump_start(int n);
+
+    const Level& level_;
+
+    // Position: x8/y8 in 1/8 units; cam is the (lagged) render camera.
+    int x8_ = 0, y8_ = 0;
+    int cam_x_ = 0, cam_y_ = 0, cam_z_ = 0;
+    int heading_ = 0, view_heading_ = 0, look_dir_ = 0;
+
+    // Speed (8.8), steering, velocity in 1/8 units per frame
+    int speed_fx_ = 0, speed_ = 0, steer_ = 0;
+    int vx8_ = 0, vy8_ = 0;
+    int slide_dx8_ = 0, slide_dy8_ = 0;
+    int knockback_mag_ = 0, knockback_dir_ = 0;
+    int spin_frames_ = 0, spin_dir_ = 0;
+
+    // Wall probes (wall_probe_prev 0x930c8)
+    std::array<int, 5> probe_x_{}, probe_y_{};
+    WallHit wall_hit_;
+
+    // Height
+    int eye_target_ = 0, vz_ = 0;
+    bool airborne_ = false;
+    int jump_phase_ = 0, jump_bounces_ = 0, jump_counter_ = 0;
+    int bump_row_ = 0, bump_step_ = 0, bump_counter_ = 0;
+    int water_state_ = 0;
+    bool drowned_ = false;
+
+    int hull_ = 100, armour_ = 0, armour_level_ = 0;
+    int nitro_count_ = 0, nitro_timer_ = 0;
+    DoorEvent door_ = DoorEvent::None;
+};
+
+}  // namespace q

@@ -26,11 +26,14 @@ add_library(quar_engine STATIC
   src/assets/lzss.cpp
   src/assets/spr.cpp
   src/core/palette.cpp
+  src/game/player.cpp
   src/viewer/asset_viewer.cpp
   src/viewer/city_viewer.cpp
+  src/viewer/drive_scene.cpp
   src/world/anim.cpp
   src/world/bsp.cpp
   src/world/colormap.cpp
+  src/world/collision.cpp
   src/world/level.cpp
   src/world/renderer.cpp
 )
@@ -79,6 +82,7 @@ if(QUAR_BUILD_TESTS AND NOT EMSCRIPTEN)
     tests/test_byte_reader.cpp
     tests/test_city.cpp
     tests/test_renderer.cpp
+    tests/test_player.cpp
     tests/test_img.cpp
     tests/test_lzss.cpp
     tests/test_spr.cpp

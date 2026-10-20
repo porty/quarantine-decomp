@@ -19,6 +19,7 @@
 #include "platform/sdl_video.h"
 #include "viewer/asset_viewer.h"
 #include "viewer/city_viewer.h"
+#include "viewer/drive_scene.h"
 
 namespace {
 
@@ -27,6 +28,7 @@ struct App {
     q::SdlVideo video;
     std::unique_ptr<q::AssetViewer> asset_viewer;
     std::unique_ptr<q::CityViewer> city_viewer;  // created on first use
+    std::unique_ptr<q::DriveScene> drive_scene;  // created on first use
     q::Scene* scene = nullptr;
     q::KeyState keys;
     uint64_t last_ticks = 0;
@@ -37,6 +39,10 @@ struct App {
     q::CityViewer& city() {
         if (!city_viewer) city_viewer = std::make_unique<q::CityViewer>(*data, 0);
         return *city_viewer;
+    }
+    q::DriveScene& drive() {
+        if (!drive_scene) drive_scene = std::make_unique<q::DriveScene>(*data, 0);
+        return *drive_scene;
     }
 };
 
@@ -70,6 +76,16 @@ std::optional<q::Key> map_key(SDL_Keycode k) {
         case SDLK_6: return q::Key::Num6;
         case SDLK_F1: return q::Key::F1;
         case SDLK_F2: return q::Key::F2;
+        case SDLK_F3: return q::Key::F3;
+        case SDLK_F5: return q::Key::F5;
+        case SDLK_F6: return q::Key::F6;
+        case SDLK_F7: return q::Key::F7;
+        case SDLK_LALT:
+        case SDLK_RALT: return q::Key::Alt;
+        case SDLK_LCTRL:
+        case SDLK_RCTRL: return q::Key::Ctrl;
+        case SDLK_RETURN: return q::Key::Enter;
+        case SDLK_M: return q::Key::M;
         default: return std::nullopt;
     }
 }
@@ -141,6 +157,11 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
             }
             app->scene = app->city_viewer.get();
         }
+        // --drive N: start driving the cab in city N.
+        if (auto city = arg_value(argc, argv, "--drive"); !city.empty()) {
+            app->drive_scene = std::make_unique<q::DriveScene>(*app->data, std::stoi(city));
+            app->scene = app->drive_scene.get();
+        }
     } catch (const std::exception& e) {
         fail(std::string(e.what()) + "\nPass the game directory with --data PATH or set QUARANTINE_DATA.");
         return SDL_APP_FAILURE;
@@ -177,8 +198,9 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     app->keys.down[static_cast<size_t>(*key)] = down;
     if (!down || event->key.repeat) return SDL_APP_CONTINUE;
     try {
-        if (*key == q::Key::F1) app->scene = app->asset_viewer.get();
-        else if (*key == q::Key::F2) app->scene = &app->city();
+        if (*key == q::Key::F5) app->scene = app->asset_viewer.get();
+        else if (*key == q::Key::F6) app->scene = &app->city();
+        else if (*key == q::Key::F7) app->scene = &app->drive();
         else app->scene->key_down(*key);
     } catch (const std::exception& e) {
         fail(e.what());

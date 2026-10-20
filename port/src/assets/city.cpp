@@ -168,6 +168,23 @@ FloorFlags parse_floor_dat(std::span<const uint8_t> file) {
     return f;
 }
 
+std::vector<std::vector<uint8_t>> parse_obj_dat(std::span<const uint8_t> file) {
+    std::vector<std::vector<uint8_t>> pages;
+    std::string text(file.begin(), file.end());
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t eol = text.find('\n', pos);
+        std::string line = text.substr(pos, eol == std::string::npos ? std::string::npos : eol - pos);
+        pos = eol == std::string::npos ? text.size() : eol + 1;
+        if (!line.empty() && (line[0] == 'O' || line[0] == 'E')) break;
+        std::vector<uint8_t> page;
+        for (char c : line)
+            if (std::isdigit(static_cast<unsigned char>(c))) page.push_back(static_cast<uint8_t>(c - '0'));
+        if (!page.empty()) pages.push_back(std::move(page));
+    }
+    return pages;
+}
+
 // load_anim_dat 0x35ed0: up to 30 lines; numbers are two decimal digits.
 std::vector<TextureAnim> parse_anim_dat(std::span<const uint8_t> file) {
     std::vector<TextureAnim> out;

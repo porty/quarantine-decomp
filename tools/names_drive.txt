@@ -1,0 +1,76 @@
+# Driving model names (see notes/driving_spec.md). Functions:
+1ad00 player_physics_init        # level_start: speed/steer/drift = 0, sets driving constants
+25d10 wall_probes_reset          # 0x930c8[5] = cam_pos
+43cac point_in_rect              # (px,py,rx,rw,[ry,rh]) closed rect test, ret 8
+4168c roof_height_above          # floors with v0.y>v2.y over cam: lowest (h*4-20) <= cam z, 0 = none
+15070 enemy_side_of_player       # 1 ahead, 2 left, 0 behind, 3 right
+25cd0 heading_quantize4          # 1/16 deg -> 0/0x5a0/0xb40/0x10e0
+14a6c player_hit_vehicle         # street obj class 3: momentum exchange, knockback, spin, damage
+142c8 player_hit_knockback       # knockback only, speed = 0
+32068 player_spin_add            # (frames, dir): spin_frames += frames
+30888 game_clock_update          # 18 ticks -> clock_seconds 0x937cc, minutes, hours
+31604 player_cam_script          # level-intro / death camera z script (0x88a6e rows)
+4dcc4 player_hit_pushable        # street obj class 0: halves speed, pushes object
+1dcd4 player_hit_ped             # street obj class 4
+# Globals:
+93418 player_speed_fx            # s32 speed << 8
+9381c player_speed               # s16 speed_fx >> 8 (read elsewhere as dword 0x9381a >> 16)
+937fe player_steer               # s16, +left, |max| 480
+9340c player_drift               # s32 1/64 deg, view offset = drift>>2 (inert in practice)
+93428 player_drift_rate          # s32
+9341c player_drift_prev          # s32
+9342c player_analog_throttle     # s32 flag, always 0 at use (see spec)
+93814 phys_reverse_limit         # s16 -100
+93808 phys_coast_drag            # s16 1 (speed units per frame)
+937f8 phys_brake_rate            # s16 -1000 (per game second)
+93806 phys_steer_rate            # s16 1000
+93804 phys_steer_center_rate     # s16 1536
+93810 phys_steer_max             # s16 480
+852a8 accel_table                # s16[17] by speed>>5 (read as dword 0x852a6+2i >> 16)
+88cc8 drift_divisor              # s32 75
+88ccc drift_return_rate          # s32 320
+88cd0 drift_limit                # s32 20 (degrees)
+93816 player_vy8                 # s16 per-frame y velocity in 1/8 units
+93818 player_vx8                 # s16 per-frame x velocity in 1/8 units
+93904 slide_dx8                  # s16 map-object slide this frame (1/8 units)
+93906 slide_dy8
+938f8 knockback_mag              # s16
+93910 knockback_dir              # s16 whole degrees
+9380a spin_frames                # s16
+937fc spin_dir                   # s16 (1 = +heading)
+93928 eye_target_z               # s16 highest probed floor - 20
+937ee player_vz                  # s16 vertical speed, z step = vz>>6
+937e0 player_airborne            # s16
+937f2 jump_phase                 # s16 <0 rising, >=0 falling
+937f0 jump_bounces               # s16
+937ea bump_step                  # s16 index into bump row (0 = idle)
+937ec bump_row                   # s16 row of 0x88b90
+88c32 bump_counter               # s16
+88b90 bump_table                 # 5 rows x 16 s16, 99-terminated, index from 1
+93930 look_dir                   # s16 degrees: +90 F1, 0 F2, -90 F3
+9392e joy_type                   # 0 kbd/J3, 1 TM, 2 J2
+930c8 wall_probe_prev            # 5 x {s32 x, s32 y} world units
+93440 wall_push_dy8              # s32 pushback from sweep (1/8 units)
+93444 wall_push_dx8              # s32
+938f2 wall_hit_angle             # s16 degrees (wall normal, +180 if back face)
+93914 wall_hit_set               # s16 style set of last swept wall (99 none)
+93908 wall_hit_sprite            # s16 style sprite of last swept wall (99 none)
+938ee sweep_ref_z                # s16 eye z used by wall height test
+938fe mapobj_hit_count           # s16 written by render_draw_list
+93520 mapobj_hits                # {s16 view_x, s16 page, s16 sprite}[]
+937d8 nitro_timer                # s16 40 frames after Tab
+925a4 nitro_count                # s16
+88a6c water_state                # s16 0 dry, 1 entered water, 2 sinking
+88a6a on_lift                    # s16
+937be cur_road_type              # s16 COLLDAT type of cam cell (map_lookup_cell)
+937b0 cur_block_id               # s16
+937b2 cur_cell_raw               # s16
+937c2 cur_cell_variant           # s16
+937ca fps_frame_in_window        # s16 0..3
+937c8 fps_sample_slot            # s16 0..3
+8f998 fps_samples                # s16[4] 56/ticks (70 if 0 ticks)
+937cc clock_seconds              # s16 game clock (18 ticks)
+8f9a0 fps_div_table              # s16[256] max(1, i*12/fps)
+8f790 fps_mul_table              # s16[256] max(1, i*fps/12)
+9393a player_state               # s16 0 wait key,1 intro,2 drive,3 dying,4 game over
+8625c bay_door_tables            # per zone ptr -> {s16 set, s16 sprite, s16 type}[], set 99 ends
