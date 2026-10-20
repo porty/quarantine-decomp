@@ -21,6 +21,7 @@ endif()
 # Engine library: everything that does not touch SDL. Testable on its own.
 add_library(quar_engine STATIC
   src/assets/city.cpp
+  src/assets/economy.cpp
   src/assets/fli.cpp
   src/assets/game_data.cpp
   src/assets/img.cpp

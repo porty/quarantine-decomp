@@ -4,6 +4,7 @@
 
 #include <filesystem>
 
+#include "assets/economy.h"
 #include "assets/fli.h"
 #include "assets/game_data.h"
 #include "assets/img.h"
@@ -102,4 +103,14 @@ TEST("game: FLI animations decode every frame") {
         while (fli.next(img, pal)) ++n;
         CHECK_EQ(n, frames);
     }
+}
+
+TEST("game: GAME.ENC economy tables") {
+    auto data = open_data();
+    auto e = q::parse_game_enc(data.read("game.enc"));
+    CHECK_EQ(e.start_cash, 10);
+    CHECK_EQ(e.weapon(0, 1).price, 549);     // PUNISHER
+    CHECK_EQ(e.weapon(0, 1).max_ammo, 300);
+    CHECK_EQ(e.fare_rate[0], 20);
+    CHECK_EQ(e.fare_time_pct[1], 140);
 }
