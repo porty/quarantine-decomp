@@ -98,10 +98,25 @@ CabState Player::cab_state() const {
     c.vy8 = vy8_;
     c.driving = true;
     c.anim_tick = jump_counter_ == 0;
+    c.look = look_dir_;
+    c.fire_heading16 = wrap_heading(view_heading_ - 16 * look_dir_);
+    c.aim_heading16 = wrap_heading(heading_ + 16 * look_dir_);
     return c;
 }
 
-void Player::step(const DriveInput& in, const std::vector<ObjectHit>& object_hits, ObjectSystem* objects) {
+void Player::apply(const PlayerOp& op) {
+    switch (op.kind) {
+        case PlayerOp::Damage: take_damage(op.a); break;
+        case PlayerOp::Bump: bump_start(op.a); break;
+        case PlayerOp::Jump: jump_start(op.a); break;
+        case PlayerOp::Spin: spin_add(op.a, op.b); break;
+    }
+    // TODO(game state): hull < 1 -> player_state 3, the GAME OVER bullet holes (weapons_spec §2.8).
+}
+
+void Player::step(const DriveInput& in, WeaponKeys& keys, const std::vector<ObjectHit>& object_hits,
+                  ObjectSystem* objects) {
+    if (objects) objects->weapon_cooldown_tick();  // 0x31237
     if (nitro_timer_) --nitro_timer_;
     jump_counter_ = jump_counter_ == 0 ? fps_mul(1) : jump_counter_ - 1;  // divider 0x93934
 
@@ -118,8 +133,10 @@ void Player::step(const DriveInput& in, const std::vector<ObjectHit>& object_hit
         knockback_mag_ = std::max(0, knockback_mag_ - fps_div(128));
     }
 
-    drive_physics(in, object_hits);
-    // (player_ram_objects 0x2e240: ram weapon only, not ported yet)
+    DriveInput d = in;
+    d.alt = keys.cycle;  // key[Alt] blocks both steer keys while it is set
+    drive_physics(d, object_hits);
+    if (objects) objects->player_ram_objects(cab_state());  // 0x2e240: the THRASHER saw
     if (objects) collide_objects(*objects);
     block_triggers();
     bump_update();
@@ -138,7 +155,8 @@ void Player::step(const DriveInput& in, const std::vector<ObjectHit>& object_hit
         if (--hazard_counter < 0) { take_damage(1); hazard_counter = fps_mul(4); }
     }
 
-    // game_key_commands 0x2cb64: nitro (Tab) and jump (Z)
+    // game_key_commands 0x2cb64: Alt, Space and Ctrl (weapons), nitro (Tab) and jump (Z)
+    if (objects) objects->game_key_commands(keys, cab_state());
     if (in.nitro && nitro_count_ > 0 && nitro_timer_ == 0) {
         nitro_timer_ = 40;
         --nitro_count_;
@@ -466,8 +484,11 @@ void Player::hit_vehicle(ObjectSystem& objects, int slot) {
         return;
     }
     if (e.state == 3) return;
-    // TODO(weapons): ram weapon (word 0x9388a == 1) with the vehicle ahead: ram it
-    // (0x2df1c), bump, destroy.
+    if (objects.weapons().backstabber_armed == 1 && side_of_cab(e) == 1) {  // BACKSTABBER: no momentum exchange
+        objects.backstabber_fire(slot, cab_state());
+        bump_start(0);
+        return;
+    }
 
     // A 16-bit "+0x400 on the high byte" after the square roots (x87 fsqrt, truncated).
     auto add_hi4 = [](int v) { return s16((v & 0xFF) | ((((v >> 8) + 4) & 0xFF) << 8)); };
@@ -506,7 +527,7 @@ void Player::hit_vehicle(ObjectSystem& objects, int slot) {
         int opp = qe + 0xB40;
         if (opp > 0x1670) opp -= 0x1680;
         if (opp == qp) {  // head-on
-            // TODO(effects): screen shake 0x2cff0(0, 0, 3) when m >= 15 and its speed > 4.
+            if (m >= 15 && e.speed > 4) objects.windscreen_splat_spawn(0, 0);  // 0x2cff0: a crack
             speed_ = 0;
             e.speed = 0;
             e.target_speed = 0;
@@ -537,7 +558,7 @@ void Player::hit_vehicle(ObjectSystem& objects, int slot) {
         return;
     }
     // side (2 left, 3 right)
-    // TODO(effects): screen shake 0x2cff0(0, 0, 8) when its speed > 8.
+    if (e.speed > 8) objects.windscreen_splat_spawn(0, 0);  // 0x2cff0: a crack
     if (e.speed > 12) spin_add(e.speed >> 2, side == 2 ? -1 : 1);
     const int d = (m / 10) * (e.speed >> 2);
     if (d > 0) take_damage(s16(d));
@@ -553,8 +574,9 @@ void Player::hit_vehicle(ObjectSystem& objects, int slot) {
 // not slow down beyond this frame).
 void Player::hit_ped(ObjectSystem& objects, int slot) {
     const PedHitResult r = objects.player_hit_ped(slot, cab_state());
-    // TODO(missions): r.knockback (the hover boss): player_hit_knockback 0x142c8.
-    // TODO(effects): r.splats windscreen splats (windscreen_splat_spawn 0x2cff0, cockpit_hud_spec §3.15).
+    // TODO(missions): r.knockback (the hover boss): player_hit_knockback 0x142c8
+    // (and the armed BACKSTABBER's charge on it).
+    for (int i = 0; i < r.splats; ++i) objects.windscreen_splat_spawn(1, -1);
     if (!r.hit) return;
     bump_start(0);
     speed_ = s16(speed_) >> 1;

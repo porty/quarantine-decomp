@@ -57,6 +57,31 @@ enum ArtSet : uint8_t {
     ArtPed3,        // pedh3 / pedk3 / pedl3 -> 0x933b4
     ArtPed4,        // pedh4 (every zone) -> 0x933b8 (collapse)
     ArtPedSpecial,  // hovrset / slumlord -> 0x933bc (mission boss; zones 2, 3, 4)
+    // Weapons (load_effect_sprites 0x2c328, load_weapon_sprites 0x2c484). The
+    // per-level projectile banks are loaded only for the owned level in the
+    // original (0x86d00); the port loads them all.
+    ArtCannon1,   // cannon1.spr -> 0x8f738 (roof gun L1, L3)
+    ArtCannon4,   // cannon4.spr -> 0x8f738 (roof gun L2)
+    ArtPlasma1,   // plasma1..4.spr -> 0x8f73c (hood L1..L4)
+    ArtPlasma2,
+    ArtPlasma3,
+    ArtPlasma4,
+    ArtMissile1,  // missile1..3.spr -> 0x8f740 (missile rack; L4 uses MISSILE2)
+    ArtMissile2,
+    ArtMissile3,
+    ArtMine1,     // mine1..4.spr -> 0x8f744 (mine rack L1..L4)
+    ArtMine2,
+    ArtMine3,
+    ArtMine4,
+    ArtGun1,      // gun1.spr -> 0x8f74c (front MG tracers)
+    ArtEplasma,   // eplasma.spr -> 0x93374
+    ArtEmissile,  // emissile.spr -> 0x93378
+    ArtEtracers,  // etracers.spr -> 0x9337c
+    ArtEmines,    // emines.spr -> 0x93380
+    ArtMinewalk,  // minewalk.spr -> 0x93384
+    ArtCityobj,   // cityobj.spr -> 0x933d8
+    ArtCitygun,   // citygun.spr -> 0x933dc
+    ArtMflash,    // mflash.spr -> 0x8f5e0
     ArtSetCount
 };
 

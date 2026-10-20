@@ -11,20 +11,25 @@
 //
 // Pedestrians (ped_think 0x1b3ec and the ped spawners, §5) are in peds.cpp.
 //
-// Not ported yet (each place carries a TODO): street hazards and turrets
-// (their map tags hold a pool slot through TagStub so that slot pressure on
-// traffic stays like the original), the periodic flyer, weapons
-// (fire_front/fire_rear, attack bursts, hits, the peds' shots and molotovs),
-// the flying AI of PCITY/JCITY, debris particles, windscreen splats and the
-// mission peds.
+// Weapons, projectiles, explosions and the enemies' attacks
+// (notes/weapons_spec.md) run in the same table: weapons.cpp (the player's),
+// effects.cpp (explosions, debris, puffs, impacts, windscreen splats) and
+// enemy_weapons.cpp (enemy fire and damage to the cab).
+//
+// Not ported yet (each place carries a TODO): street hazards (their map tags
+// hold a pool slot through TagStub so that slot pressure on traffic stays
+// like the original), the trigger-zone guns and launchers, the periodic
+// flyer, the flying AI of PCITY/JCITY and the mission peds.
 
 #include <array>
 #include <cstdint>
 #include <vector>
 
+#include "assets/economy.h"
 #include "assets/enemy_enc.h"
 #include "game/actor_art.h"
 #include "game/rand8.h"
+#include "game/weapons.h"
 #include "world/level.h"
 #include "world/renderer.h"
 
@@ -39,6 +44,10 @@ struct CabState {
     int vx8 = 0, vy8 = 0;     // words 0x93818 / 0x93816
     bool driving = true;      // player_state (0x9393a) == 2
     bool anim_tick = false;   // word 0x93934 == 0 (12 Hz divider, reloaded by player_think)
+    int look = 0;             // look_dir 0x93930: +90 (F1), 0, -90 (F3); hud_mode 2 when 0
+    int fire_heading16 = 0;   // word 0x93882: the cab's forward direction
+    int aim_heading16 = 0;    // word 0x9388c: where the player looks
+    bool hud_forward() const { return look == 0; }
 };
 
 // What the think pointer (+0x00) holds; it is the object's type and state.
@@ -54,6 +63,58 @@ enum class Think : uint8_t {
     PedWalker,   // 0x1e020: ambient (and tags 42/45) init of a type-8 walker, then Ped
     DropperGen,  // 0x1d1bc: tag 40, drops type-6 peds from a height
     JumperGen,   // 0x1d318: tag 37, launches type-6 peds when the cab is near
+    // Effects (effects.cpp, weapons_spec §2)
+    System,            // slots 48/49: render_view_think / cockpit_overlay_think (never spawned over)
+    ScreenFlash,       // screen_flash_white_think 0x354b4 (group 0)
+    Explosion,         // explosion_think 0x3da4c: BLAMMOG 12..23
+    ExplosionB,        // explosion_think_b 0x3dacc: BLAMMOG 0..11
+    ExplosionRelease,  // explosion_think_release 0x3db4c (street pool: releases the map cell)
+    ExplosionInFace,   // explosion_in_face_think 0x3e4d8
+    // The player's weapons (weapons.cpp, weapons_spec §1); "Init" = the spawn think
+    RoofgunBurst,      // roofgun_burst_think 0x28f08
+    RoofgunTracer,     // roofgun_tracer_think 0x29468
+    Shotgun,           // shotgun_think 0x294f8
+    ShockerInit,       // shocker_init_think 0x297bc
+    ShockerWave,       // shocker_wave_think 0x296ac
+    BelcherInit,       // belcher_spawn_think 0x29b94
+    Belcher,           // belcher_think 0x299b8
+    FlamerInit,        // flamer_init_think 0x2a5a4
+    Flamer,            // flamer_think 0x2a1e8
+    MortarInit,        // mortar_spawn_think 0x29ec4
+    Mortar,            // mortar_think 0x29cc8
+    MortarFragment,    // mortar_fragment_think 0x2a0ec
+    Fission,           // fission_think 0x2a6f4
+    ReaperInit,        // reaper_init_think 0x27a08
+    Reaper,            // reaper_think 0x278b8
+    HideShriekInit,    // 0x27ee8
+    SnakeBiteInit,     // 0x27e60
+    HomingMissile,     // homing_missile_think 0x27a80
+    SnakeChild,        // snakebite_child_think 0x28a28
+    ObliteratorInit,   // 0x28558
+    Obliterator,       // obliterator_think 0x282d0
+    ObliteratorBomb,   // obliterator_bomb_think 0x28720
+    WidowInit,         // 0x23b10
+    Widow,             // widowmaker_think 0x23a08
+    DevastatorInit,    // 0x24014
+    Devastator,        // devastator_think 0x23df0
+    SpikeInit,         // 0x23d04
+    SpikeMine,         // spikemine_think 0x23bd0
+    GroundRoundInit,   // 0x24934
+    GroundRound,       // groundround_think 0x2452c
+    SpecialGunInit,    // special_gun_init_think 0x26f28
+    SpecialGun,        // special_gun_think 0x26d88
+    SpecialTracer,     // special_tracer_think 0x2771c
+    // Enemy weapons (enemy_weapons.cpp, weapons_spec §3)
+    EnemyTracer,       // tracer_think 0x4e370
+    Fireball,          // enemy_fireball_think 0x2161c
+    EnemyMissile,      // enemy_missile_think 0x21ff0
+    DroppedMine,       // dropped_mine_think 0x21e90
+    WalkingMine,       // walking_mine_think 0x22d3c (street pool, class 99)
+    PlasmaShell,       // plasma_shell_think 0x21a38
+    ThrownObject,      // thrown_obj_think 0x4d2a0 (molotov)
+    CityTurret,        // city_gun_turret_think 0x4d4a0 (street pool, trigger zones 0..3)
+    CitygunBullet,     // citygun_bullet_think 0x4db28
+    MissileGun,        // 0x4f1fc: the trigger-zone missile gun (street pool, zones 5..9)
 };
 
 // One 0x7c-byte record (§1.3, §3.11, §4.11, §7).
@@ -186,8 +247,8 @@ public:
 
     // One original frame, split around the player's think (slot 0):
     void spawn_dispatch(const CabState& cab);   // spawn_dispatch 0x25240, before obj_run_all
-    void run_street_pool(const CabState& cab);  // obj_run_all 0x32b78 for slots 10..29
-    void end_frame();                           // obj_hitflash_decay 0x14a30
+    void run_objects(const CabState& cab);      // obj_run_all 0x32b78 for slots 1..49
+    void end_frame();                           // hud_update's weapon parts, obj_hitflash_decay 0x14a30
 
     GameObject& obj(int slot) { return objects_[static_cast<size_t>(slot)]; }
     const GameObject& obj(int slot) const { return objects_[static_cast<size_t>(slot)]; }
@@ -216,11 +277,94 @@ public:
     FareLink& fares() { return fares_; }
     const FareLink& fares() const { return fares_; }
 
+    // --- weapons (weapons.cpp, effects.cpp, enemy_weapons.cpp) ---
+    void set_economy(const Economy& e) { economy_ = e; }  // GAME.ENC weapon records (damage)
+    WeaponState& weapons() { return weapons_; }
+    const WeaponState& weapons() const { return weapons_; }
+    // The weapon parts of player_think (slot 0), called by Player::step:
+    void weapon_cooldown_tick();                                    // 0x31237
+    void player_ram_objects(const CabState& cab);                   // 0x2e240: the THRASHER saw
+    void game_key_commands(WeaponKeys& keys, const CabState& cab);  // 0x2cb64: Alt, Space, Ctrl
+    // player_hit_vehicle 0x14a6c with the BACKSTABBER armed and the vehicle
+    // ahead: the charge fires and destroys it.
+    void backstabber_fire(int slot, const CabState& cab);
+    // enemy_destroy 0x48694 called from outside the vehicle's own think.
+    void enemy_destroy(int slot, const CabState& cab);
+    // windscreen_splat_spawn 0x2cff0 (cockpit_hud_spec §3.15); variant -1 = random.
+    void windscreen_splat_spawn(int type, int variant);
+    // What the actors did to the cab this frame, in call order (drained by the scene).
+    std::vector<PlayerOp> take_player_ops() { std::vector<PlayerOp> v; v.swap(player_ops_); return v; }
+    // Drawn into the 3D view this frame (splats, side-gun flashes), and the
+    // weapon firing animations over the cockpit.
+    const std::vector<ScreenSprite>& screen_sprites() const { return screen_sprites_; }
+    const std::vector<HudBlit>& hud_blits() const { return hud_blits_; }
+    bool white_flash() const { return white_flash_; }  // screen_flash_white_think: DAC all white
+    int count_projectiles() const;  // slots 30..47 in use
+    // The mission kill counter (word 0x9390c): kill_count_dec 0x20f44 lowers
+    // it for objects with +0x70 set. Missions are not ported, so it stays 0.
+    int kill_counter() const { return kill_counter_; }
+
     const Level& level() const { return level_; }
     const EnemyTables& enemy() const { return enemy_; }
 
 private:
-    // --- spawning (objects.cpp) ---
+    friend struct PlayerWeaponCode;  // weapons.cpp
+    friend struct EffectCode;        // effects.cpp
+    friend struct EnemyWeaponCode;   // enemy_weapons.cpp
+
+    // --- object table and weapon helpers (effects.cpp) ---
+    static constexpr int kGroup2First = 30, kGroup2Last = 47;  // 48/49 hold the render and cockpit thinks
+    int obj_spawn(Think t, int group);           // 0x32acc: a free slot of the group, 0 if none
+    void kill(int slot);                         // obj_kill_self 0x32bc0
+    void run_slot(int slot, const CabState& cab);
+    void run_effect(int slot, const CabState& cab);         // effects.cpp
+    void run_player_weapon(int slot, const CabState& cab);  // weapons.cpp
+    void run_enemy_weapon(int slot, const CabState& cab);   // enemy_weapons.cpp
+    int find_colliding(int self) const;          // obj_find_colliding 0x26adc
+    int projectile_move_and_hit(int slot, int k);  // 0x2dd18: 0 nothing, 1 object, 2 wall
+    void take_weapon_damage(int t, int k);       // enemy_take_weapon_damage 0x2e1f8
+    int weapon_damage(int k) const;              // GAME.ENC damage of the player's slot k-1
+    bool touches_player(const GameObject& o, const CabState& cab) const;  // obj_touches_player 0x2694c
+    void player_op(PlayerOp::Kind k, int a, int b = 0) { player_ops_.push_back({k, a, b}); }
+    void kill_count_dec(GameObject& o);          // 0x20f44
+    void move_polar(GameObject& o, int a16, int i);  // obj_move_polar 0x2d67c
+    void set_velocity_raw(GameObject& o, int a16, int v);  // obj_set_velocity_raw 0x2d5ac
+    static void add_cab_velocity(GameObject& o, const CabState& cab);  // obj_add_player_velocity 0x2dc4c
+    static void place_from_cab(GameObject& o, const CabState& cab, int deg, int d);   // 0x2d834
+    static void place_from_view(GameObject& o, const CabState& cab, int deg, int d);  // 0x2d8e8
+    static void offset_polar(GameObject& o, int a16, int d);  // obj_offset_polar 0x2d760
+    int gravity_to_floor(GameObject& o, int off);  // obj_gravity_to_floor 0x24c34: 1 = hard landing
+    int ground_height(int x, int y, int z) const;  // get_ground_height 0x41594
+    void impact_fx_spawn(int x, int y, int type, int sub, int variant, int z);  // 0x2d2e0
+    void explode(int slot, Think t);             // switch to an explosion think, frame 0
+    void spawn_explosion_at(const GameObject& src, int size, int z, bool silent);  // explosion_think object
+    void particle_burst5(const GameObject& o);   // particle_burst5 0x3e074 (enemy context)
+    void puff_spawn(int x, int y, int z, bool follow);
+    void cockpit_overlay_world();                // the impact part of cockpit_overlay_think 0x2d114
+    void cockpit_overlay_screen(const CabState& cab);  // splats and side-gun flashes
+    void particles_think();                      // particles_think 0x3e1f8 (fixed slot 1)
+    void puffs_think(const CabState& cab);       // smoke_puffs_think 0x2412c (fixed slot 3)
+    void cockpit_indicators(const CabState& cab);  // the state side of cockpit_indicators_draw 0x143f0
+    void draw_part(ArtSet set, int frame, int dx, int dy, bool mirror, int x, int y, int z, int size);
+
+    // --- enemy weapons (enemy_weapons.cpp) ---
+    void enemy_area_effects(GameObject& o);      // 0x1a5e8: SHOCKER wave, CAN-MAN zone
+    void retaliate(GameObject& o);               // enemy_retaliate 0x22500
+    void out_of_control(GameObject& o);          // enemy_out_of_control 0x4879c (state 9)
+    void front_burst(GameObject& o);             // enemy_front_gun_burst 0x22894
+    void rear_burst(GameObject& o);              // enemy_rear_gun_burst 0x229cc
+    void rear_gun_trigger(GameObject& o);        // 0x22c20
+    void attack_done(GameObject& o);             // enemy_attack_done 0x19f24
+    void mine_drop_state(GameObject& o);         // enemy_mine_drop_state 0x22440 (state 16)
+    void turret_vehicle_aim(GameObject& o);      // enemy_turret_vehicle_aim 0x49c40
+    void spawn_tracer(int x, int y, int z, int dir, int vz);  // 0x22b2c
+    void spawn_fireball(const GameObject& o, int dang, int speed);  // 0x21968
+    void spawn_missile(GameObject& o, int dang, int homing);  // 0x22258
+    void spawn_dropped_mine(const GameObject& o, int dang);  // 0x21d8c
+    void spawn_walking_mine(const GameObject& o, int mode);  // 0x22fbc
+    void spawn_plasma_shell(const GameObject& o);  // 0x49af4
+    void spawn_thrown(const GameObject& o, int z, int vz, int speed, int size, int dir);  // molotov
+    void spawn_trigger_zones();                  // 0x25350: turrets and missile guns
     void pick_probe_cell(const CabState& cab);
     void map_tag_spawn();
     void run_tag_init(int slot);
@@ -317,6 +461,7 @@ private:
     void sinking(GameObject& o);
     void flying(GameObject& o);
     void vehicle_destroy(GameObject& o);
+    void wreck_flip(GameObject& o);  // 0x3dd54
     void state_destroyed(GameObject& o);
     void sound_at_distance();
     void vehicle_despawn_check(GameObject& o);
@@ -415,12 +560,32 @@ private:
 
     PedCtx pctx_;
     FareLink fares_;
-    const CabState* spawn_cab_ = nullptr;  // the cab during run_street_pool (for the init thinks)
+    const CabState* spawn_cab_ = nullptr;  // the cab during run_objects (for the init thinks)
     int draw_owner_ = -1;                  // the slot whose think is queueing billboards
 
     std::vector<RenderActor> draw_list_;
     std::vector<int> draw_slot_;  // the slot that queued each draw-list entry (draw_for_viewer)
     std::vector<int> sounds_;
+
+    // Weapons and effects
+    Economy economy_;
+    WeaponState weapons_;
+    int kill_counter_ = 0;
+    std::vector<PlayerOp> player_ops_;
+    struct Impact { int x = -1, y = 0, z = 0, seq = 0, step = 0; };  // 0x8e9d0, 4 entries
+    std::array<Impact, 4> impacts_{};
+    struct Splat { int x = -1, y = 0, seq = 0, step = 0, timer = 0; };  // 0x8ea90, 12 entries
+    std::array<Splat, 12> splats_{};
+    struct Particle {  // 0x9de70, 8 x 24 bytes
+        int x = -1, y = 0, heading16 = 0, z = 0, vz = 0, speed = 0, anim = 0, base = 0, nograv = 0, size = 0;
+    };
+    std::array<Particle, 8> particles_{};
+    struct Puff { int x = -1, y = 0, frame = 0, z = 0, follow = 0; };  // 0x8e7a0, 12 entries
+    std::array<Puff, 12> puffs_{};
+    std::vector<ScreenSprite> screen_sprites_;
+    std::vector<HudBlit> hud_blits_;
+    bool white_flash_ = false;
+    CabState last_cab_;
 };
 
 }  // namespace q

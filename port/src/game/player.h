@@ -16,7 +16,9 @@ namespace q {
 
 struct DriveInput {
     bool up = false, down = false, left = false, right = false;  // held
-    bool alt = false;           // weapon cycle: blocks steering for the frame
+    bool alt = false;           // Alt held: weapon cycle (the scene turns it into the key latch)
+    bool fire = false;          // Ctrl held
+    bool special = false;       // Space held: the front machine gun
     bool nitro = false;         // Tab, one-shot
     bool jump = false;          // Z, one-shot
     int look = 0;               // +90 (F1, left), 0 (F2), -90 (F3, right); held as a mode
@@ -36,8 +38,14 @@ public:
 
     // One original frame. object_hits are the renderer's records from the
     // previous frame (map objects in contact range). With an object system
-    // the cab collides with the street pool (player_collide_objects).
-    void step(const DriveInput& in, const std::vector<ObjectHit>& object_hits, ObjectSystem* objects = nullptr);
+    // the cab collides with the street pool (player_collide_objects) and the
+    // weapon keys are handled (game_key_commands); keys are the latches of
+    // driving_spec §1.1, which the weapon code may clear. Alt blocks the
+    // steering while its latch is set.
+    void step(const DriveInput& in, WeaponKeys& keys, const std::vector<ObjectHit>& object_hits,
+              ObjectSystem* objects = nullptr);
+    // What the street actors did to the cab (ObjectSystem::take_player_ops).
+    void apply(const PlayerOp& op);
 
     // The globals the actors read (cam_pos, headings, speed, velocity, anim tick).
     CabState cab_state() const;
@@ -50,6 +58,9 @@ public:
     int speed() const { return speed_; }
     int steer() const { return steer_; }
     int hull() const { return hull_; }
+    int armour() const { return armour_; }
+    int armour_level() const { return armour_level_; }
+    void set_armour(int level, int amount) { armour_level_ = level; armour_ = amount; }
     int nitro_count() const { return nitro_count_; }
     bool nitro_active() const { return nitro_timer_ > 0; }
     int look() const { return look_dir_; }

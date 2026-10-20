@@ -385,8 +385,12 @@ void ObjectSystem::ped_think(int slot, const CabState& cab) {
     ped_check_death(o);
     if (o.undo_timer && --o.undo_timer <= 0) ped_undo_turn(o);
     ped_kerb_check(o);
-    // TODO(weapons): ped_area_blast_check 0x20164 (word 0x93894 == 1: hp 0,
-    // cause 2 inside the 1024-unit square around the blast).
+    // ped_area_blast 0x20164: the CAN-MAN kill zone (1024-unit square).
+    if (weapons_.mortar_zone == 1 && o.type != 1 && o.type != 2 && o.x >= weapons_.zone_x - 0x200 &&
+        o.x <= weapons_.zone_x + 0x200 && o.y >= weapons_.zone_y - 0x200 && o.y <= weapons_.zone_y + 0x200) {
+        o.hp = 0;
+        o.hit_cause = 2;
+    }
     c.ground = lowest_ground(level_, o.x, o.y);  // get_ground_height
     if (o.type != 14 && o.type != 11 && o.type != 6 && c.ground - o.z > 30) {  // walked off a ledge
         o.type = 14;
@@ -415,11 +419,15 @@ void ObjectSystem::ped_think(int slot, const CabState& cab) {
             break;
         case 12:  // 0x203b8: bomber pose, explodes after +0x2c frames (missions only)
             ped_draw(o, PedTable::Pause, 0);
-            if (--o.pause < 1) {
-                // TODO(weapons, missions): cab within 200 (0x269c8): damage 12 and a
-                // bump; then explosion_think_release with size*4.
+            if (--o.pause < 1) {  // (only the missions create it)
+                if (std::abs(o.x - cab.x) < 200 && std::abs(o.y - cab.y) < 200) {  // 0x269c8
+                    player_op(PlayerOp::Damage, 12);
+                    player_op(PlayerOp::Bump, 0);
+                }
                 o.radius = 0;
-                release(slot);
+                o.size *= 4;
+                o.frame = 0;
+                o.think = Think::ExplosionRelease;
             }
             break;
         case 13: {  // 0x206b8: getting up, then a walker (no creator is referenced)
@@ -472,10 +480,7 @@ void ObjectSystem::ped_pavement_bounds() {  // 0x201e8
     pctx_.k_hi = p.k_hi;
 }
 
-void ObjectSystem::ped_mission_count(GameObject& o) {
-    // (the mission counter 0x9390c goes down by one, not below 0)
-    o.mission = 0;
-}
+void ObjectSystem::ped_mission_count(GameObject& o) { kill_count_dec(o); }  // (inline in the original)
 
 void ObjectSystem::ped_scream(const GameObject&) {  // 0x4aafd: AARGH1..3
     // The original computes the squared distance to the cab and passes it to
@@ -826,17 +831,18 @@ void ObjectSystem::ped_throw_seq(GameObject& o) {
         return;
     }
     ped_draw(o, PedTable::Thrower, f);
-    if (++o.variant == 4) {
-        // TODO(weapons): obj_spawn(molotov_think 0x4d2a0, 2) at the ped, z - 15,
-        // aimed at the cab (§5.13). Its three rand8 calls are made so that the
-        // sequence stays in step with the original.
+    if (++o.variant == 4) {  // ped_throw_step: a molotov at the cab (§5.13, weapons_spec §3.10)
+        const CabState& cab = *pctx_.cab;
+        const int dir = wrap360(atan2_deg(s16(cab.x - o.x), s16(o.y - cab.y)) + 90);
+        int vz, speed;
         if (rand_.next() % 2 == 0) {
-            rand_.next();
-            rand_.next();
+            vz = -4 - rand_.next() % 2;
+            speed = rand_.next() % 16 + 48;
         } else {
-            rand_.next();
-            rand_.next();
+            vz = -12 - rand_.next() % 4;
+            speed = rand_.next() % 12 + 32;
         }
+        spawn_thrown(o, o.z - 15, vz, speed, 0x11c, dir);
     }
 }
 
@@ -968,9 +974,7 @@ void ObjectSystem::ped_manhole(GameObject& o) {
             o.radius = 10;
             const int f = seq(kSeqManholeFire, o.step);
             ped_draw(o, PedTable::Manhole, f);  // frame 7 has its muzzle flash
-            if (f == 7) {
-                // TODO(weapons): enemy_fire_tracer 0x22b2c(x, y, z, cab heading + 180).
-            }
+            if (f == 7) spawn_tracer(o.x, o.y, o.z, (pctx_.cab->heading16 >> 4) + 180, 0);  // 0x1caec
             advance();
             if (seq(kSeqManholeFire, o.step) == 99) {
                 o.step = 0;
@@ -1011,9 +1015,7 @@ void ObjectSystem::ped_gunman(GameObject& o) {
     if (o.state != 3) return;
     const int f = seq(kSeqGunman, o.step);
     ped_draw(o, PedTable::Gunman, f);  // frame 1 has its muzzle flash
-    if (f == 1) {
-        // TODO(weapons): enemy_fire_tracer 0x22b2c(x, y, z - 8, cab heading + 180).
-    }
+    if (f == 1) spawn_tracer(o.x, o.y, o.z - 8, (pctx_.cab->heading16 >> 4) + 180, 0);  // 0x1d588
     ++o.step;
     if (seq(kSeqGunman, o.step) != 99) return;
     o.state = 1;
@@ -1158,7 +1160,8 @@ void ObjectSystem::ped_dying(GameObject& o) {
                 release(c.slot);
                 return;
             }
-            // TODO(effects): 2 x windscreen_splat_spawn(1, -1, 0).
+            windscreen_splat_spawn(1, -1);
+            windscreen_splat_spawn(1, -1);
             o.speed = (s16(cab.speed) >> 3) + 12;
             ped_draw(o, PedTable::RunUnder, f, false, 4);
             ++o.step;
@@ -1300,7 +1303,7 @@ PedHitResult ObjectSystem::player_hit_ped(int slot, const CabState& cab) {
             o.variant = -fps_mul(3 + (rand_.next() & 1));
             o.speed = (spd >> 3) + 16 + rand_.next() % 8;
         }
-        r.splats = 3;  // TODO(effects): windscreen_splat_spawn(1, -1, 0) x3
+        r.splats = 3;  // windscreen_splat_spawn(1, -1) x3, from the cab's side
     } else {  // fast: straight under the cab
         o.state = 2;
         o.speed = spd < 0 ? -1 : 0;

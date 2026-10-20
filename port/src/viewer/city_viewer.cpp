@@ -101,7 +101,7 @@ void CityViewer::update(const KeyState& keys, double dt) {
         accumulator_ -= step;
         objects_->spawn_dispatch(cab_state());
         tick_ = tick_ == 0 ? 2 : tick_ - 1;  // the 12 Hz divider of player_think (fps_mul[1] = 2)
-        objects_->run_street_pool(cab_state());
+        objects_->run_objects(cab_state());
         objects_->end_frame();
     }
     objects_->take_sounds();

@@ -94,9 +94,7 @@ void ObjectSystem::vehicle_think(int slot, const CabState& cab) {
         o.state = 23;
         o.fall = 0;
     }
-    if (o.type == 17 && o.state != 3) {
-        // TODO(weapons): targ_turret 0x49c40 (turret aim and shells).
-    }
+    if (o.type == 17 && o.state != 3) turret_vehicle_aim(o);  // 0x49c40
 
     switch (o.state) {
         case 0: release(slot); break;
@@ -112,16 +110,10 @@ void ObjectSystem::vehicle_think(int slot, const CabState& cab) {
             }
             break;
         case 8: knocked(o); break;
-        case 9:
-            // TODO(weapons): veh_state_dying 0x4879c (out of control after a fatal gun hit).
-            vehicle_destroy(o);
-            break;
+        case 9: out_of_control(o); break;  // 0x4879c
         case 11: case 14: o.target_speed = 0; break;  // parked (14 still shoots)
         case 13: falling(o); break;
-        case 16:
-            // TODO(weapons): rear_spin_attack 0x22440. Back to the road for now.
-            o.state = 2;
-            break;
+        case 16: mine_drop_state(o); break;  // 0x22440
         case 17: recover(o); break;
         case 19: back_off(o); break;
         case 22: flying(o); break;
@@ -135,7 +127,7 @@ void ObjectSystem::vehicle_think(int slot, const CabState& cab) {
     if (!fly && o.state != 13 && o.state != 23) {
         if (o.vmode == 0) z_follow(o);
         else if (o.vmode == 1) z_ballistic(o);
-        // vmode 2 (z_table 0x1a014) starts with 99: a no-op
+        else if (o.vmode == 2) o.vmode = 0;  // enemy_hop_jolt 0x1a014: its table starts with 99, so it ends at once
     }
     knock_spin_decay(o);     // 0x15564
     velocity_and_walls(o);   // 0x15130
@@ -194,8 +186,7 @@ void ObjectSystem::rel_to_cab(const GameObject& o) {
 }
 
 // ---------------------------------------------------------------------------
-// Attack sub-modes (§4.6). The movement side is ported; firing waits for the
-// weapons milestone.
+// Attack sub-modes (§4.6). The firing side is in enemy_weapons.cpp.
 
 void ObjectSystem::attack_mode_update(GameObject& o) {  // 0x4690c
     switch (o.attack_mode) {
@@ -203,8 +194,8 @@ void ObjectSystem::attack_mode_update(GameObject& o) {  // 0x4690c
         case 1: break;  // TODO(missions): tail 0x1a7dc (set by mission and spawn code)
         case 2: attack_ram(o); break;
         case 3: attack_gunner(o); break;
-        case 4: break;  // TODO(weapons): front burst 0x22894
-        case 5: break;  // TODO(weapons): rear drop pattern 0x229cc
+        case 4: front_burst(o); break;  // 0x22894
+        case 5: rear_burst(o); break;   // 0x229cc
         case 6: break;  // TODO(missions): mission roamer 0x46e48
         case 7: attack_cab(o); break;
         default: break;
@@ -217,7 +208,7 @@ void ObjectSystem::attack_assign(GameObject& o) {  // 0x467e0
     int r = ctx_.road;
     if (!(r == 1 || r == 2 || r == 12 || r == 14 || r == 17)) return;
     switch (o.type) {
-        case 1: break;  // TODO(weapons): boss_check 0x22c20 (rear drop when the cab is close)
+        case 1: rear_gun_trigger(o); break;  // 0x22c20
         case 2: case 4: case 14: case 15: case 18: o.attack_mode = 2; break;
         case 8: o.attack_mode = 7; break;
         default: o.attack_mode = 3; break;
@@ -261,10 +252,6 @@ void ObjectSystem::attack_cab(GameObject& o) {  // 0x46f28 (other cabs, type 8)
     if (turn && !c.kc_lanes && in_lane(o)) u_turn(o);  // 0x19a34
 }
 
-// TODO(weapons): veh_fire_front 0x227d8 / veh_fire_rear 0x2265c. Until the
-// weapons milestone armed vehicles behave like unarmed traffic.
-void ObjectSystem::fire_front(GameObject&) {}
-void ObjectSystem::fire_rear(GameObject&) {}
 
 // ---------------------------------------------------------------------------
 // Road following (§4.4)
@@ -838,27 +825,28 @@ void ObjectSystem::vehicle_vs_vehicle(GameObject& a, GameObject& b) {  // 0x15c3
     if (b.knock == 0) b.knock = ((rand_.next() & 7) + 4) * 128;
 }
 
-// hit_reaction 0x482c8: reaction to the last damage cause, and death.
+// hit_reaction 0x482c8 (enemy_damage_check): the area weapons, the reaction
+// to the last damage cause, and death (weapons_spec §4.1).
 void ObjectSystem::hit_reaction(GameObject& o) {
     if (o.state == 3 || o.state == 9 || o.state == 0) return;
-    // TODO(weapons): special_weapon_area 0x1a5e8 (stun / blast areas).
+    enemy_area_effects(o);  // 0x1a5e8: SHOCKER wave, CAN-MAN kill zone
     if (o.hp > 0) {
-        switch (o.hit_cause) {
+        switch (o.hit_cause) {  // jump table 0x482a4
             case 0: return;
             case 1: case 6:  // guns
                 if (ctx_.kc_lanes || ctx_.c0_lanes) lane_dodge(o);
-                set_vmode(o, 2, 0);
-                // TODO(weapons): attack_dodge2 0x22500 when hp is 2 or 6.
+                set_vmode(o, 2, 0);  // the jolt (a no-op, see z handling)
+                if (o.hp == 6 || o.hp == 2) retaliate(o);  // 0x22500
                 o.hit_cause = 0;
                 return;
-            case 2: case 8: o.hit_cause = 0; return;  // 8 = collision
+            case 2: case 8: o.hit_cause = 0; return;  // 2 flame / zone, 8 collision
             case 4:  // mine: bounced up
                 set_vmode(o, 1, -5);
                 o.target_heading = o.heading;
                 o.turn_sign = 0;
                 o.hit_cause = 0;
                 return;
-            case 7: vehicle_destroy(o); return;
+            case 7: vehicle_destroy(o); return;  // DEVASTATOR: destroyed even with hp left
             default:  // 3, 5, ...: spun by a missile
                 o.target_speed = o.body_angle = 0;
                 o.spin = 15;
@@ -873,13 +861,72 @@ void ObjectSystem::hit_reaction(GameObject& o) {
     o.hp = 0;
     const int k = o.hit_cause;
     o.hit_cause = 0;
-    if (k == 4) {  // blown up into the air
+    if (k == 4) {  // blown up into the air: flips, then blows
         vehicle_destroy(o);
         o.spin = 1;
         o.fall = -4;
         return;
     }
-    // TODO(weapons): gun kills (cause 1/6) at speed > 15 go out of control (state 9).
+    if ((k == 1 || k == 6) && o.speed > 15) {  // a fatal gun hit at speed: out of control (state 9)
+        o.state = 9;
+        const int v = rand_.next() % 5;
+        o.last_block = v;  // +0x2e: the sub-mode
+        auto veer_target = [&] {
+            const int t = o.heading + 45;
+            o.target_heading = t > 359 ? o.heading - 315 : t;
+        };
+        switch (v) {
+            case 0:  // skids along its heading, spinning
+                o.spin = 40;
+                o.target_speed = 0;
+                o.knock = o.speed;
+                o.speed = 0;
+                o.knock_dir = o.heading;
+                particle_burst5(o);
+                return;
+            case 1: o.vz = 30; return;  // veers for 30 frames
+            case 2:  // turns 45 degrees
+                veer_target();
+                o.turn_sign = turn_dir(o) << 3;
+                o.vz = 30;
+                return;
+            case 3:  // 0 and 2 combined
+                o.knock = o.speed;
+                o.target_speed = 0;
+                veer_target();
+                o.knock_dir = o.heading;
+                o.speed = 0;
+                o.spin = 40;
+                o.turn_sign = turn_dir(o) << 3;
+                o.vz = 30;
+                particle_burst5(o);
+                return;
+            default: {  // 4: the driver is thrown out (a gag): enemy_ooc_eject_driver 0x1edb8
+                particle_burst5(o);
+                const int s = street_pool_alloc(0, kPoolSize);
+                if (s != -1) {
+                    GameObject& p = obj(s);
+                    p.think = Think::Ped;
+                    p.cls = 4;
+                    p.type = 8;
+                    p.state = 6;
+                    p.radius = 0;
+                    p.size = 0x180;
+                    p.z = 0;
+                    p.hp = 1;
+                    p.x = ctx_.cab->x;  // at the cab, not the vehicle
+                    p.y = ctx_.cab->y;
+                    p.pause = 30;
+                    p.speed = 4;
+                    p.hit_cause = 0;
+                    p.tint = -1;
+                    const int h = ctx_.cab->heading16 >> 4;
+                    p.heading = h + 180 > 359 ? h - 180 : h + 180;
+                }
+                return;
+            }
+        }
+    }
     vehicle_destroy(o);
 }
 
@@ -1030,7 +1077,10 @@ void ObjectSystem::flying(GameObject& o) {
         o.target_heading = t;
         o.turn_sign = turn_dir(o) * 4;
         if (o.target_heading != o.heading) turn_toward(o, o.turn_sign);
-        // TODO(weapons): 0x49af4 plasma shot when the cooldown is 0, then fps_mul[5].
+        if (o.cooldown == 0) {  // boss_mortar_state 0x49968: lobbed plasma shells
+            spawn_plasma_shell(o);
+            o.cooldown = fps_mul(5);
+        }
     }
 }
 
@@ -1038,9 +1088,9 @@ void ObjectSystem::flying(GameObject& o) {
 // Destruction (§4.8, §4.9)
 
 void ObjectSystem::vehicle_destroy(GameObject& o) {  // 0x48694
-    o.mission = 0;  // mission_target_destroyed 0x20f44
+    kill_count_dec(o);  // 0x20f44
     vehicle_draw(o);
-    // TODO(effects): debris x5 (0x3e074).
+    particle_burst5(o);
     o.state = 3;
     sound_at_distance();
     o.target_speed = 0;
@@ -1053,6 +1103,20 @@ void ObjectSystem::vehicle_destroy(GameObject& o) {  // 0x48694
     } else {
         o.spin = 3;  // in the air: plain explosion
     }
+}
+
+void ObjectSystem::enemy_destroy(int slot, const CabState& cab) {
+    const VehicleCtx saved = ctx_;
+    const int owner = draw_owner_;
+    GameObject& o = obj(slot);
+    ctx_ = VehicleCtx{};
+    ctx_.slot = slot;
+    ctx_.cab = &cab;
+    ctx_.floor = floor_height_below(level_, o.x, o.y, o.z);
+    draw_owner_ = slot;
+    vehicle_destroy(o);
+    ctx_ = saved;
+    draw_owner_ = owner;
 }
 
 void ObjectSystem::sound_at_distance() {  // sound_play_at_distance 0x4aa8b: explo1/explo2
@@ -1075,11 +1139,7 @@ void ObjectSystem::state_destroyed(GameObject& o) {  // vehicle_state_destroyed 
             o.speed = 0;
             o.knock = 0;
             break;
-        case 1:
-            // TODO(weapons): 0x3dd54 airborne wreck after a mine (rises, spins, then
-            // explosion_think_release 0x3db4c). Released at once for now.
-            release(ctx_.slot);
-            break;
+        case 1: wreck_flip(o); break;  // 0x3dd54, after a mine
         case 2:  // 0x3de3c
             if (o.frame == 0 && o.vz != 0x291) { o.vz = 0x291; sound_at_distance(); }
             draw_single(art_.bank(ArtExplo), o.frame, o.x, o.y, o.z, o.size, -1);
@@ -1095,6 +1155,21 @@ void ObjectSystem::state_destroyed(GameObject& o) {  // vehicle_state_destroyed 
             o.knock = 0;
             break;
         default: break;
+    }
+}
+
+// wreck_flip_update 0x3dd54: thrown up by a mine, it turns over, then blows.
+void ObjectSystem::wreck_flip(GameObject& o) {
+    o.z += o.fall;
+    vehicle_draw(o);
+    o.heading += fps_div(8);
+    if (o.heading > 359) o.heading -= 360;
+    if (ctx_.cab->anim_tick) ++o.fall;
+    if (o.fall >= 0) {
+        particle_burst5(o);  // 5 x particle_spawn
+        o.frame = 0;
+        o.size *= 2;
+        o.think = Think::ExplosionRelease;
     }
 }
 
@@ -1164,14 +1239,14 @@ void ObjectSystem::vehicle_draw(GameObject& o) {  // 0x18154
 }
 
 void ObjectSystem::draw_for_viewer(const CabState& viewer) {
-    // Vehicles are drawn again for the viewer; the other street objects keep
-    // the billboards their last think queued (a ped's walk view is at most
-    // one frame old).
+    // Vehicles are drawn again for the viewer; every other object keeps the
+    // billboards its last think queued (a ped's walk view is at most one
+    // frame old).
     std::vector<RenderActor> old_list;
     std::vector<int> old_slots;
     old_list.swap(draw_list_);
     old_slots.swap(draw_slot_);
-    for (int s = kPoolFirst; s < kPoolFirst + kPoolSize; ++s) {
+    for (int s = 0; s < kSlots; ++s) {
         GameObject& o = obj(s);
         draw_owner_ = s;
         if (o.think != Think::Vehicle) {

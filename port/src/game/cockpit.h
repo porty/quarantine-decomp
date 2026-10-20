@@ -20,7 +20,7 @@ namespace q {
 enum class CockpitMode { LookLeft = 0, LookRight = 1, Forward = 2 };
 
 // Values the HUD displays. Fields without a game system yet carry the
-// original's start values (reset_player_inventory) or placeholders.
+// original's start values or placeholders.
 struct HudState {
     int steer = 0;              // word 0x937fe
     int nitro_count = 0;        // word 0x925a4
@@ -31,10 +31,13 @@ struct HudState {
     int money = 10;             // word 0x93926
     bool passenger = false;     // word 0x88c4c
     int fare_value = 0, fare_seconds_left = 0;
-    int weapon_slot = 0;                       // word 0x93884, -1 = none
-    std::array<int, 5> weapon_level{1, 0, 0, 0, 0};  // word 0x915b8 + 8s
-    std::array<int, 5> ammo{100, 0, 0, 0, 0};       // word 0x915bc + 8s (PLACEHOLDER)
+    int weapon_slot = -1;                      // word 0x93884, -1 = none
+    std::array<int, 5> weapon_level{};         // word 0x915b8 + 8s
+    std::array<int, 5> ammo{};                 // word 0x915bc + 8s
+    bool ammo_red = false;                     // ammo_flash_ctr 0x93892 was > 0 (§3.8)
     int special_count = 250;    // word 0x915e4
+    int ow51_light_frame = -1, ow51_light_x = 0;  // the BACKSTABBER's arm light (OW51 4/5 at y 129)
+    std::vector<HudBlit> weapon_blits;  // this frame's firing animations (cockpit_indicators_draw)
     int battery = 0;            // word 0x92594
     int view_heading16 = 0;     // word 0x9387c
     int target_label = 0;       // index into the label table (0 = FOR HIRE)
@@ -52,14 +55,19 @@ public:
     static ViewWindow view_window(CockpitMode mode);
 
     // Composes the final screen: picture, 3D view through the see-through
-    // pixels, gauges and panel.
+    // pixels, gauges, the weapon firing animations and the panel.
     void compose(CockpitMode mode, const Indexed8& view, const HudState& hud, Indexed8& screen);
+
+    // cockpit_overlay_think's sprites drawn into the 3D view buffer
+    // (windscreen splats from DAMAGE.SPR, the side-gun flashes from OW61).
+    void draw_view_sprites(Indexed8& view, const std::vector<ScreenSprite>& sprites) const;
 
 private:
     void draw_cockpit_gauges(const HudState& hud);  // mx_blit3 elements (persist on the cockpit)
     void draw_panel_gauges(const HudState& hud);    // elements on the HUD panel
     void draw_radar(const HudState& hud, Indexed8& screen) const;
     void rebuild_overlays(const HudState& hud);
+    void draw_weapon_blit(Indexed8& screen, const HudBlit& b, bool under_view_only) const;
 
     const Indexed8& frame(const SpriteBank& bank, int i) const;
     void put(Indexed8& dst, const SpriteBank& bank, int frame, int x, int y, bool transparent) const;
@@ -71,7 +79,7 @@ private:
     std::vector<uint8_t> mask_;  // see-through pixels of the forward view (canvas colour 0)
     std::array<int, 5> overlay_levels_{-1, -1, -1, -1, -1};
 
-    SpriteBank cabfont_, font2_, wayp2_, wheel_, radar2_;
+    SpriteBank cabfont_, font2_, wayp2_, wheel_, radar2_, damage_, ow61_;
     std::array<std::array<SpriteBank, 4>, 5> wradar_;  // weapon icons [slot][level-1]
     std::array<std::array<SpriteBank, 4>, 5> overlay_;  // OW sprites [slot][level-1]
 };

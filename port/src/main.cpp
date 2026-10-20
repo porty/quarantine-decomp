@@ -100,6 +100,7 @@ std::optional<q::Key> map_key(SDL_Keycode k) {
         case SDLK_RCTRL: return q::Key::Ctrl;
         case SDLK_RETURN: return q::Key::Enter;
         case SDLK_M: return q::Key::M;
+        case SDLK_B: return q::Key::B;
         default: return std::nullopt;
     }
 }

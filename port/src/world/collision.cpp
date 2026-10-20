@@ -134,6 +134,8 @@ bool collide_sweep_block_walls(const Level& lv, int px, int py, int dx, int dy, 
                                 hit.style = style;
                                 hit.push_dx8 = ((hx + cx0) - px) * 8 - ((sc.s << 6) >> 11);
                                 hit.push_dy8 = ((hy + cy0) - py) * 8 - ((sc.c << 6) >> 11);
+                                hit.hit_x = hx + cx0;
+                                hit.hit_y = hy + cy0;
                                 if (!(fl & TextureFlags::NonSolid)) return true;
                             }
                         }

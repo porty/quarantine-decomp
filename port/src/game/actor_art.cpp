@@ -43,6 +43,28 @@ constexpr std::array<const char*, ArtSetCount> kArtFiles = {
     nullptr,
     nullptr,
     nullptr,
+    "cannon1.spr",
+    "cannon4.spr",
+    "plasma1.spr",
+    "plasma2.spr",
+    "plasma3.spr",
+    "plasma4.spr",
+    "missile1.spr",
+    "missile2.spr",
+    "missile3.spr",
+    "mine1.spr",
+    "mine2.spr",
+    "mine3.spr",
+    "mine4.spr",
+    "gun1.spr",
+    "eplasma.spr",
+    "emissile.spr",
+    "etracers.spr",
+    "emines.spr",
+    "minewalk.spr",
+    "cityobj.spr",
+    "citygun.spr",
+    "mflash.spr",
 };
 
 // Per-zone pedestrian lists 0x8689c (zones 0, 1, 5), 0x868c4 (2, 4), 0x868f4 (3).
@@ -698,6 +720,7 @@ ActorArt::ActorArt(const GameData& data, const EnemyTables& enemy, int city) {
         }
     }
     for (ArtSet s : {ArtEffects, ArtFire, ArtExplo, ArtShadow, ArtBlammog}) load(s);
+    for (int s = ArtCannon1; s <= ArtMflash; ++s) load(static_cast<ArtSet>(s));
     if (city >= 0 && city < 6) {  // level_load_actors: the zone's pedestrian list
         const auto& files = kPedFiles[static_cast<size_t>(kZonePedList[city])];
         for (size_t i = 0; i < 5; ++i) {

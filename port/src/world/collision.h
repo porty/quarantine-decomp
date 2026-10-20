@@ -30,6 +30,7 @@ struct WallHit {
     int angle = 0;          // wall normal into the wall, degrees (flipped for back sides)
     Style style{99, 99};
     int push_dx8 = 0, push_dy8 = 0;  // move to 8 units short of the wall, 1/8 units
+    int hit_x = 0, hit_y = 0;        // sweep_hit_x/y (dwords 0x93518 / 0x93514): the world intercept
 };
 
 // collide_sweep_block_walls 0x435c4: segment from (px, py) by (dx, dy) world

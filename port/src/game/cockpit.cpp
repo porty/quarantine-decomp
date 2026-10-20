@@ -64,11 +64,40 @@ Cockpit::Cockpit(const GameData& data)
     wayp2_ = load_spr(data, "wayp2.spr");
     wheel_ = load_spr(data, "wheelspr.spr");
     radar2_ = load_spr(data, "radar2.spr");
+    damage_ = load_spr(data, "damage.spr");
+    ow61_ = load_spr(data, "ow61.spr");
     for (size_t s = 0; s < 5; ++s) {
         for (size_t l = 0; l < 4; ++l) {
             if (kWradar[s][l]) wradar_[s][l] = load_spr(data, kWradar[s][l]);
             if (kOverlay[s][l].file) overlay_[s][l] = load_spr(data, kOverlay[s][l].file);
         }
+    }
+}
+
+void Cockpit::draw_weapon_blit(Indexed8& screen, const HudBlit& b, bool under_view_only) const {
+    if (b.slot < 0 || b.slot > 4 || b.level < 1 || b.level > 4) return;
+    const Indexed8& img = frame(overlay_[static_cast<size_t>(b.slot)][static_cast<size_t>(b.level - 1)], b.frame);
+    for (int y = 0; y < img.h; ++y) {
+        const int sy = b.y + y;
+        if (sy < 0 || sy >= kPanelY) continue;
+        for (int x = 0; x < img.w; ++x) {
+            const int sx = b.x + x;
+            const uint8_t c = img.at(x, y);
+            if (c == 0 || sx < 0 || sx >= kScreenW) continue;
+            const size_t i = static_cast<size_t>(sy) * kScreenW + static_cast<size_t>(sx);
+            if (under_view_only && mask_[i]) continue;  // the view is copied over it
+            screen.px[i] = c;
+        }
+    }
+}
+
+void Cockpit::draw_view_sprites(Indexed8& view, const std::vector<ScreenSprite>& sprites) const {
+    for (const ScreenSprite& s : sprites) {
+        const Indexed8& img = frame(s.bank == ScreenSprite::Damage ? damage_ : ow61_, s.frame);
+        if (!img.w) continue;
+        // spr_draw_scaled_c centres the 1:1 sprite; spr_draw_scaled_tl puts its top left at (x, y).
+        const int x = s.centred ? s.x - img.w / 2 : s.x, y = s.centred ? s.y - img.h / 2 : s.y;
+        blit(view, img, x, y, true);
     }
 }
 
@@ -125,12 +154,14 @@ void Cockpit::draw_cockpit_gauges(const HudState& hud) {
     if (w >= 0 && w < 5) {
         int lvl = std::clamp(hud.weapon_level[static_cast<size_t>(w)], 1, 4);
         put(canvas_, wradar_[static_cast<size_t>(w)][static_cast<size_t>(lvl - 1)], 0, 76, 18, false);
+        // Green digits (base 13), red (23) while the ammo flash runs; a/100 is not reduced mod 10.
+        const int base = hud.ammo_red ? 23 : 13;
         int a = std::clamp(hud.ammo[static_cast<size_t>(w)], 0, 999);
-        put(canvas_, cabfont_, 13 + a / 100, 104, 11, false);
-        put(canvas_, cabfont_, 13 + (a % 100) / 10, 108, 11, false);
-        put(canvas_, cabfont_, 13 + a % 10, 112, 11, false);
+        put(canvas_, cabfont_, base + a / 100, 104, 11, false);
+        put(canvas_, cabfont_, base + (a % 100) / 10, 108, 11, false);
+        put(canvas_, cabfont_, base + a % 10, 112, 11, false);
     } else {
-        for (int x : {104, 108, 112}) put(canvas_, cabfont_, 13, x, 11, false);
+        for (int x : {104, 108, 112}) put(canvas_, cabfont_, hud.ammo_red ? 23 : 13, x, 11, false);
     }
 
     // Armour plate (240,5) and value (272,28); the plate covers the hull digits.
@@ -245,6 +276,18 @@ void Cockpit::compose(CockpitMode mode, const Indexed8& view, const HudState& hu
             screen.px[i] = mask_[i] ? view.px[i] : canvas_.px[i];
         }
     }
+    // BACKSTABBER tubes (cockpit_ow51_covers 0x2df9c and the arm light of
+    // weapon4_fire_l2): mx_blit3_t onto the cockpit, under the view.
+    if (hud.weapon_level[4] == 2) {
+        static constexpr int kCoverX[3] = {198, 143, 81}, kCoverFrame[3] = {3, 2, 1};
+        const int a = std::clamp(hud.ammo[4], 0, 3);
+        for (int i = a; i < 3; ++i) draw_weapon_blit(screen, {4, 2, kCoverFrame[i], kCoverX[i], 124, true}, true);
+        if (hud.ow51_light_frame >= 0 && a > 0)
+            draw_weapon_blit(screen, {4, 2, hud.ow51_light_frame, hud.ow51_light_x, 129, true}, true);
+    }
+    // Firing animations (cockpit_indicators_draw 0x143f0): over the view,
+    // except the flamethrower's, which flamer_think blits before the view.
+    for (const HudBlit& b : hud.weapon_blits) draw_weapon_blit(screen, b, b.under_view);
     draw_radar(hud, screen);
     std::copy(panel_.px.begin(), panel_.px.end(), screen.px.begin() + kPanelY * kScreenW);
 }

@@ -28,11 +28,15 @@ public:
     // The engine loop (sound_engine_update 0x4aca6): pitch rises with speed.
     void update_engine(int speed);
     void stop_engine();
+    // The two looping channels (sound_loopA/B 0x4ad56 / 0x4ae7b; the saw):
+    // id -1 stops the channel, another id (re)starts it if it differs.
+    void set_loop(int channel, int id);
 
 private:
     Mixer& mixer_;
     std::array<std::unique_ptr<Sample>, kCount> samples_{};
     int engine_voice_ = -1;
+    std::array<int, 2> loop_id_{-1, -1}, loop_voice_{-1, -1};
 };
 
 }  // namespace q

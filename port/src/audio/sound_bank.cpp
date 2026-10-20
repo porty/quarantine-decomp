@@ -45,6 +45,16 @@ void SoundBank::update_engine(int speed) {
 void SoundBank::stop_engine() {
     mixer_.stop(engine_voice_);
     engine_voice_ = -1;
+    set_loop(0, -1);
+    set_loop(1, -1);
+}
+
+void SoundBank::set_loop(int channel, int id) {
+    const size_t c = static_cast<size_t>(channel & 1);
+    if (loop_id_[c] == id) return;
+    mixer_.stop(loop_voice_[c]);
+    loop_voice_[c] = id < 0 ? -1 : mixer_.play(sample(id), 1.0, 0.5f, true);
+    loop_id_[c] = id;
 }
 
 }  // namespace q

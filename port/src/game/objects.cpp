@@ -89,6 +89,10 @@ void ObjectSystem::level_start() {
     // A port zeroes the records (§9.1); the cell flags start clear.
     for (auto& o : objects_) o = GameObject{};
     for (int i = 0; i < kPoolSize; ++i) obj(kPoolFirst + i).think = Think::StreetIdle;
+    // The fixed slots: particles, animated textures and smoke puffs after the
+    // player (their lists live in ObjectSystem; the renderer animates the
+    // textures), the render and cockpit thinks at 48 and 49.
+    for (int s : {0, 1, 2, 3, 48, 49}) obj(s).think = Think::System;  // (0: the player, run by Player)
     std::fill(cell_spawned_.begin(), cell_spawned_.end(), uint8_t{0});
     hitflash_.fill(0);
     draw_list_.clear();
@@ -96,6 +100,18 @@ void ObjectSystem::level_start() {
     fares_ = FareLink{};
     phase_ = 0;
     periodic_timer_ = 0;
+    // The inventory belongs to the game, not the level; the weapon globals restart.
+    const Inventory inv = weapons_.inv;
+    weapons_ = WeaponState{};
+    weapons_.inv = inv;
+    impacts_.fill(Impact{});
+    splats_.fill(Splat{});
+    particles_.fill(Particle{});
+    puffs_.fill(Puff{});
+    player_ops_.clear();
+    screen_sprites_.clear();
+    hud_blits_.clear();
+    white_flash_ = false;
 }
 
 int ObjectSystem::cell_index(int x, int y) const {
@@ -151,7 +167,7 @@ void ObjectSystem::spawn_dispatch(const CabState& cab) {
     switch (phase_) {
         case 0:
             pick_probe_cell(cab);
-            // TODO(turrets): spawn_trigger_zones 0x25350 (block-id trigger zones).
+            spawn_trigger_zones();
             break;
         case 1:
         case 4:
@@ -164,10 +180,14 @@ void ObjectSystem::spawn_dispatch(const CabState& cab) {
     }
 }
 
-void ObjectSystem::run_street_pool(const CabState& cab) {
+void ObjectSystem::run_objects(const CabState& cab) {
     draw_list_.clear();
     draw_slot_.clear();
+    player_ops_.clear();
+    screen_sprites_.clear();
+    white_flash_ = false;
     spawn_cab_ = &cab;
+    last_cab_ = cab;
     // Per-frame outputs of the fare ped: the HUD clears the ping after drawing
     // it; a hail is an event of this frame.
     fares_.pickup_ping = false;
@@ -178,29 +198,65 @@ void ObjectSystem::run_street_pool(const CabState& cab) {
         if (++fire_ctr_a_ > 5) fire_ctr_a_ = 0;
         if (++fire_ctr_b_ > 5) fire_ctr_b_ = 0;
     }
-    for (int s = kPoolFirst; s < kPoolFirst + kPoolSize; ++s) {
+    // cockpit_overlay_think (slot 49) queues the impact billboards after the
+    // render of its frame, so they show in the next one: running that part
+    // first here is the same thing.
+    draw_owner_ = 49;
+    cockpit_overlay_world();
+    for (int s = 1; s < kSlots; ++s) {  // slot 0 (the player) ran in Player::step
         draw_owner_ = s;
-        switch (obj(s).think) {
-            case Think::StreetIdle: obj(s).state = 0; break;  // street_slot_idle 0x4c640
-            case Think::TagInit: run_tag_init(s); break;
-            case Think::Vehicle: vehicle_think(s, cab); break;
-            case Think::TagStub: tag_stub_think(s, cab); break;
-            case Think::Ped: ped_think(s, cab); break;
-            case Think::PedStander: ped_spawn_stander(s); break;
-            case Think::PedPavement: ped_spawn_pavement_walker(s); break;
-            case Think::PedWalker: ped_spawn_walker(s); break;
-            case Think::DropperGen: dropper_gen_think(s, cab); break;
-            case Think::JumperGen: jumper_gen_think(s, cab); break;
-            case Think::Free: break;
-        }
+        if (s == 1) particles_think();
+        else if (s == 3) puffs_think(cab);
+        else run_slot(s, cab);
     }
+    cockpit_overlay_screen(cab);  // slot 49: splats and side-gun flashes into the view
     draw_owner_ = -1;
     spawn_cab_ = nullptr;
 }
 
+void ObjectSystem::run_slot(int s, const CabState& cab) {
+    switch (obj(s).think) {
+        case Think::StreetIdle: obj(s).state = 0; break;  // street_slot_idle 0x4c640
+        case Think::TagInit: run_tag_init(s); break;
+        case Think::Vehicle: vehicle_think(s, cab); break;
+        case Think::TagStub: tag_stub_think(s, cab); break;
+        case Think::Ped: ped_think(s, cab); break;
+        case Think::PedStander: ped_spawn_stander(s); break;
+        case Think::PedPavement: ped_spawn_pavement_walker(s); break;
+        case Think::PedWalker: ped_spawn_walker(s); break;
+        case Think::DropperGen: dropper_gen_think(s, cab); break;
+        case Think::JumperGen: jumper_gen_think(s, cab); break;
+        case Think::Free: case Think::System: break;
+        case Think::ScreenFlash: case Think::Explosion: case Think::ExplosionB: case Think::ExplosionRelease:
+        case Think::ExplosionInFace:
+            run_effect(s, cab);
+            break;
+        case Think::EnemyTracer: case Think::Fireball: case Think::EnemyMissile: case Think::DroppedMine:
+        case Think::WalkingMine: case Think::PlasmaShell: case Think::ThrownObject: case Think::CityTurret:
+        case Think::CitygunBullet: case Think::MissileGun:
+            run_enemy_weapon(s, cab);
+            break;
+        default: run_player_weapon(s, cab); break;
+    }
+}
+
+// The end of the main loop's frame: hud_update's ammo digits (hud_draw_weapon
+// 0x2ed70, mode 2 only), the firing-animation state of cockpit_indicators_draw
+// 0x143f0, and obj_hitflash_decay 0x14a30.
 void ObjectSystem::end_frame() {
+    if (last_cab_.hud_forward()) {
+        weapons_.ammo_red = weapons_.ammo_flash > 0;
+        if (weapons_.ammo_flash > 0) --weapons_.ammo_flash;
+    }
+    cockpit_indicators(last_cab_);
     for (int& h : hitflash_) h = std::min(h + 1, 4);
     ++frame_count_;
+}
+
+int ObjectSystem::count_projectiles() const {
+    int n = 0;
+    for (int s = kGroup2First; s <= kGroup2Last; ++s) n += obj(s).think != Think::Free;
+    return n;
 }
 
 int ObjectSystem::count_vehicles() const {
