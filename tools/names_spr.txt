@@ -1,0 +1,37 @@
+# SPR sprite loading / drawing (see notes/sprites.md)
+32c10 spr_load_raw            # eax=name, edx=&ptr; malloc+load, pixels unchanged (Mode-X planar files)
+32d2c spr_load_raw_into       # eax=name, edx=&ptr (preallocated); returns byte size
+32e38 spr_load_colmajor       # eax=name, edx=&ptr; malloc+load, transpose frames to column-major
+3305c spr_load_colmajor_into  # eax=name, edx=&ptr (preallocated); transpose; returns byte size
+2bd40 level_load_walls        # 16 wall/object SPRs per level (0x864e8 table) + floor%d/texture%d.dat
+2c1dc level_load_actors       # vehicles (0x86848) + pedestrians (0x86924) via spr_load_colmajor_into
+2c2c4 load_radar_icons        # wradarNN.spr (0x8693c) -> 0x93388[5]
+2c328 load_effect_sprites     # explo/blammog/fire/... + HUD sprites
+2c484 load_weapon_sprites     # 0x86d00 tables: owNN (HUD, raw) + projectile sprites (colmajor)
+2c898 load_passenger_sprites  # moniNNNN (raw), packNNNN (raw), tossNNNN (colmajor)
+3d398 font_load               # font.spr colmajor -> 0x9de64, raw copy -> 0x9de60
+3d418 font_draw_string        # draws string with font.spr via spr_draw_scaled_tl
+3d934 font2_draw_string       # font2.spr via mx_blit
+3cf54 spr_draw_scaled_tl      # eax=spr, edx=dst, ebx=frame, ecx=x, [y, scale(0x100=1:1), shade]
+3cfdc spr_draw_scaled_c       # same, x/y = centre; -> *0x932e4
+3d0a0 spr_draw_scaled_c_flip  # mirrored; -> *0x932c0
+3d224 render_set_funcptrs     # 0x932dc/e4/c0/d8/d4/e8
+3b9c0 spr_scale_blit          # eax=pixels(colmajor), edx=dst, ebx=src h, ecx=src w, [x,y,dw,dh]
+3bc0c spr_scale_blit_flip
+397e0 col_draw_opaque         # unrolled scaled column (0x897c8 entry table)
+39843 col_draw_transparent    # unrolled scaled column, skips colour 0 (0x89ae8 entry table)
+3c0bc wall_draw_span          # one textured wall run; tex flag bit0 picks col_draw_transparent
+3c514 wall_draw_multi         # wall run with per-column texture list (*0x932e8)
+42258 wall_draw_slices
+41d9c wall_draw_segment
+42730 obj_draw_world          # project + draw map object frame (objects.spr / pobjectN.spr)
+2da48 actor_draw              # vehicles/peds/effects (single or composite, mirror flag)
+3e88c wave_draw               # wave.spr (linear) sampled into planar buffer
+44ee0 boda_draw               # bodaN.spr sequence via mx_blit640_t
+232cc mx_blit_t               # Mode-X planar blit, colour 0 transparent, 80 B/row; edx=(frame<<8)|y
+23361 mx_blit640_t            # same, 160 B/row; edx=(frame<<10)|y
+233f9 mx_blit640_mask         # 160 B/row, sets/clears bit7 of dest from sprite mask
+234bc mx_blit                 # opaque, 80 B/row
+23552 mx_blit640              # opaque, 160 B/row
+235eb mx_blit3_t              # transparent, writes to 3 pages (+0x3e80, +0x7d00) at 0xa0fa0
+23690 mx_blit3                # opaque, 3 pages

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quarantine</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #aaa; font: 14px monospace; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  canvas { width: min(100vw, calc((100vh - 48px) * 4 / 3)); aspect-ratio: 4 / 3; outline: none; image-rendering: pixelated; }
+  #status { position: absolute; top: 8px; }
+  #help { padding: 8px; }
+</style>
+</head>
+<body>
+<div id="status">Loading…</div>
+<canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+<div id="help">←/→ previous/next asset · ↑/↓ page frames · Tab images/sprites</div>
+<script>
+  var statusEl = document.getElementById('status');
+  var Module = {
+    canvas: (function () {
+      var c = document.getElementById('canvas');
+      c.addEventListener('click', function () { c.focus(); });
+      return c;
+    })(),
+    setStatus: function (text) { statusEl.textContent = text; },
+    onRuntimeInitialized: function () { statusEl.textContent = ''; Module.canvas.focus(); },
+    print: function (t) { console.log(t); },
+    printErr: function (t) { console.error(t); },
+  };
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

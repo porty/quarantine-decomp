@@ -1,0 +1,84 @@
+cmake_minimum_required(VERSION 3.24)
+project(quarantine LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(QUAR_BUILD_TESTS "Build unit/integration tests" ON)
+# Web builds only: directory of original game files to bundle into the .data
+# package for local development. Never publish a build made with this set.
+set(QUAR_WEB_DATA_DIR "" CACHE PATH "Game data to preload into web builds (dev only)")
+
+if(MSVC)
+  set(QUAR_WARNINGS /W4)
+else()
+  set(QUAR_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion)
+endif()
+
+# ---------------------------------------------------------------------------
+# Engine library: everything that does not touch SDL. Testable on its own.
+add_library(quar_engine STATIC
+  src/assets/game_data.cpp
+  src/assets/img.cpp
+  src/assets/lzss.cpp
+  src/assets/spr.cpp
+  src/core/palette.cpp
+  src/viewer/asset_viewer.cpp
+)
+target_include_directories(quar_engine PUBLIC src)
+target_compile_options(quar_engine PRIVATE ${QUAR_WARNINGS})
+
+# ---------------------------------------------------------------------------
+# SDL3: system package natively, Emscripten port on the web.
+if(EMSCRIPTEN)
+  add_library(quar_sdl INTERFACE)
+  target_compile_options(quar_sdl INTERFACE -sUSE_SDL=3)
+  target_link_options(quar_sdl INTERFACE -sUSE_SDL=3)
+else()
+  find_package(SDL3 REQUIRED CONFIG)
+  add_library(quar_sdl INTERFACE)
+  target_link_libraries(quar_sdl INTERFACE SDL3::SDL3)
+endif()
+
+add_executable(quarantine
+  src/main.cpp
+  src/platform/sdl_video.cpp
+)
+target_link_libraries(quarantine PRIVATE quar_engine quar_sdl)
+target_compile_options(quarantine PRIVATE ${QUAR_WARNINGS})
+
+if(EMSCRIPTEN)
+  set_target_properties(quarantine PROPERTIES SUFFIX ".html")
+  target_link_options(quarantine PRIVATE
+    -sALLOW_MEMORY_GROWTH=1
+    -sEXIT_RUNTIME=0
+    -fexceptions
+    --shell-file ${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html
+  )
+  target_compile_options(quar_engine PRIVATE -fexceptions)
+  target_compile_options(quarantine PRIVATE -fexceptions)
+  if(QUAR_WEB_DATA_DIR)
+    target_link_options(quarantine PRIVATE "--preload-file=${QUAR_WEB_DATA_DIR}@/data")
+  endif()
+endif()
+
+# ---------------------------------------------------------------------------
+if(QUAR_BUILD_TESTS AND NOT EMSCRIPTEN)
+  enable_testing()
+  add_executable(quar_tests
+    tests/test_main.cpp
+    tests/test_byte_reader.cpp
+    tests/test_img.cpp
+    tests/test_lzss.cpp
+    tests/test_spr.cpp
+    tests/test_game_files.cpp
+  )
+  target_link_libraries(quar_tests PRIVATE quar_engine)
+  target_compile_options(quar_tests PRIVATE ${QUAR_WARNINGS})
+  # Integration tests read the original files from here; they are skipped if absent.
+  get_filename_component(QUAR_DEFAULT_DATA "${CMAKE_CURRENT_SOURCE_DIR}/../extracted/Q" ABSOLUTE)
+  add_test(NAME quar_tests COMMAND quar_tests)
+  set_tests_properties(quar_tests PROPERTIES ENVIRONMENT "QUARANTINE_DATA=${QUAR_DEFAULT_DATA}")
+endif()

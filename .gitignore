@@ -1,0 +1,12 @@
+# Original game files (copyrighted) - supply your own copy
+/extracted/
+
+# Generated output: decoded assets, audio, text, disassembly (regenerate with tools/)
+/out/
+
+# Build / tool artefacts
+build/
+__pycache__/
+*.pyc
+compile_commands.json
+.cache/

@@ -1,0 +1,427 @@
+# names_core.txt - engine / program-flow / C runtime names (core agent)
+# ---- Watcom C runtime (CLIB) ----
+539f0 _cstart_                  # LE entry point (jmp over copyright to 53a6a)
+59ab4 __CMain                   # calls __InitRtns-run main(argc,argv) then exit
+59b04 __InitRtns                # run initializer table 0x8e620..0x8e64a (6-byte entries)
+59b4f __FiniRtns
+53c83 __exit_with_msg           # writes msg to 'con' then exits
+53cbc __GETDS
+53e17 exit
+53e2f _exit
+5316b __open_flags
+5321f __doopen
+532e7 _fsopen
+53302 fopen
+5330c __F_reuse
+53374 freopen
+53398 fread
+53562 fclose
+53591 __doclose
+535b2 __MkTmpFile
+5361b __shutdown_stream
+536a4 __sprintf_putc
+536b7 sprintf
+536e7 system
+53750 stricmp
+53789 time
+537b6 __get_rand_seed_ptr
+537bc rand                      # LCG: seed*0x41c64e6d+0x3039, >>16 &0x7fff
+537e0 srand
+537f0 memset
+53808 fwrite
+53cc6 int386                    # segread + int386x
+53ce1 __CHP                     # FPU round-to-int helper (frndint w/ truncation)
+53d0a abs
+53d11 printf
+53d33 malloc
+53e45 free
+53ee5 fseek
+53fe1 ftell
+54011 atoi
+54068 _dos_getvect
+5409c _dos_setvect
+540c7 inp
+540cf outp
+54825 fgetc
+548ae __filbuf
+54988 setjmp
+54a1a segread
+54a42 atof                      # guess: strtod-like parser (sign, digits, '.')
+54beb fputc
+54c8f fflush
+5515a memcpy
+56f6d getch
+56f8a int386x
+5815a open
+5817e _sopen
+584a8 close
+584b6 __CHK                     # stack check prologue helper
+584c9 __STKOVERFLOW             # 'Stack Overflow!'
+58509 __set_errno
+58670 __ioalloc
+5870c __flush
+587cb lseek
+5880c _close
+58843 __prtf                    # printf formatter core
+5923d getenv
+5930f spawnve                   # guess ('.bat' '.com' '.exe')
+59623 __getdatetime             # guess (used by time)
+596e6 mktime                    # guess
+59840 __memset_fill
+598e3 write
+5a050 vfprintf_stdout           # guess: printf -> stdout stream 0x8c83e
+5a0d6 __MemAllocator
+5a17e __MemFree
+5a654 __ExpandDGROUP
+5c379 __qwrite
+# ---- HMI SOS library (linked in; drivers loaded from hmidrv.386/hmidet.386) ----
+540f2 sosTIMERInitSystem        # (rate, flags); 0x1234dc/rate -> PIT
+541ce sosTIMERUnInitSystem
+54208 sosTIMERRegisterEvent     # (rateHz, far callback ebx:cx, &handle)
+5452a sosTIMERRemoveEvent
+54703 sosTIMERSetPITDivisor     # guess name: program PIT ch0
+54738 sosTIMER_ISR_dispatch     # int 8 handler body: calls registered events
+547f6 sosTIMER_ISR_chain
+55194 sosDIGIDetectInit         # loads hmidet.386
+552c2 sosDIGIDetectUnInit
+5532d sosDIGIDetectFindHardware
+55b9c sosDIGIDetectGetSettings
+55e25 sosGetErrorString
+561d5 sosDIGIInitSystem
+5623d sosDIGIUnInitSystem
+5626b sosDIGIInitDriver         # loads hmidrv.386
+56acf sosDIGIUnInitDriver
+56fb8 sosDIGIStartSample
+575d1 sosDIGIStopSample
+57e7d sosDIGISetSampleRate      # guess: engine-pitch updater 4aca6 passes 0x8ba2+speed*k (writes sample field +0x44)
+583bd sosDIGISampleDone
+5b73d sosDRV_LoadDriverFile     # guess ('hmidrv.386')
+# ---- Mode X helpers: hand-written asm living in the DATA object (obj3) ----
+8a038 vga_page_start_offsets    # 3 x u16 CRTC start addresses (0x3e80,0,0x7d00 initially)
+8a040 vga_page_ptrs             # 3 x u32 linear page ptrs; [0x8a040] = back (draw) page
+8a050 vga_split_lines           # u16 = 150 -> 3D view 320x150, HUD 320x50 via split screen
+8a054 vga_split_enabled
+8a059 ModeX_Init                # int10 13h, unchain (SEQ4/GC5/GC6/CRTC14/17), clear pages
+8a0ec ModeX_InitNoClear
+8a17a SetTextMode
+8a181 ModeX_ClearPages
+8a1c7 Pal_FadeRamp              # guess
+8a1fc WaitVRetrace
+8a213 WaitVRetraceEnd
+8a222 ModeX_PageFlip            # rotate 3 page ptrs, write CRTC 0C/0D start address
+8a285 ModeX_SetStartFrom8a04c
+8a2a3 ModeX_EnableSplitHUD      # shifts pages by 0xfa0 (50 lines), CRTC line compare=299
+8a3a7 ModeX_SetStartAndPan
+8a3ea ModeX_DisableSplitHUD
+8a449 ModeX_ReenableSplitHUD
+8a4ab ModeX_SetLogicalWidth     # CRTC 0x13
+8a4be ModeX_SetStartAddress
+8a4d7 ModeX_SetPelPan
+
+# ==== program flow / front end (flow fork) ====
+# names_core_flow.txt - front-end / program-flow names (core agent, flow fork)
+# ---- startup / shutdown ----
+10ad0 video_save_mode            # int10 AH=0F -> 0x8e704
+10b00 video_set_mode13           # int10 AX=13
+10b28 video_restore_mode         # int10 AH=0 with saved mode
+2b120 alloc_main_buffers         # 0x93370 screenbuf, 0x93340/44/0x9331c 64K work bufs, 128K 64K-aligned area, 1.45MB pool 0x93318 ...
+2b47c alloc_map_buffers          # 0x932f8 map grid (0x6590), 0x93358 (0x7d00)
+2b4a0 free_main_buffers
+2b384 video_shutdown             # -> video_restore_mode
+4a9f3 sound_shutdown
+4a91f sound_play2                # same as sound_play (second arg unused?)
+4aca6 sound_engine_update        # engine-loop volume/pitch (skipped with 'noengine')
+4ad1d sound_engine_stop
+4b17c voc_stream_service         # guess: refill/finish streaming VOC
+4b2cc voc_stream_close
+4b304 voc_stream_callback        # SOS sample callback (ptr)
+# ---- keyboard / input helpers ----
+2c920 kbd_install_isr            # int 9 -> 2ca64, old vector at 0x8e9c0
+2ca44 kbd_restore_isr
+2ca64 kbd_isr                    # scancode -> 0x91458[] (latched press), 0x914d8[] (held), 0x8fba0[] = no-autorepeat flags
+2caf8 kbd_any_key                # consumes first latched key, returns 1 if any
+2c9e4 kbd_arrows_autorepeat_on   # clears no-repeat flags (arrows,2/4/6/8,space)
+2ca24 kbd_arrows_autorepeat_off
+30604 joy_poll_buttons_menu      # guess: reads port 0x201 and maps joystick to keys in menus
+2cb64 game_key_commands          # in-game hotkeys: Q/W detail, C next CD track, M map, Esc menu, Tab boost(?), etc.
+# ---- front-end screens ----
+2aff4 show_gametek_logo          # gametek.img + explo1.voc
+2b084 show_ieglow_logo           # ieglow.img + hypno.voc (Imagexcel)
+2b0fc play_title_fli             # title.fli + qtitle.voc via fli_play_with_voc
+2adfc slideshow                  # mode0: drakess4/2/3/6.img attract (key aborts ->0); mode1: endss2/3/4.img
+4a210 story_scroller             # mode0: intro.fli then prologue text 0x8b540; mode1: epilogue 0x8bd35; font.spr
+4a104 story_scroll_draw_frame
+2aa7c options_menu               # option.img/optionc.spr; arg0=0 title menu, 1 in-game menu
+2aba8 options_menu_draw
+2ac00 options_menu_input         # Up/Down move, Enter/Space select
+2ad04 options_menu_select        # 0 new game,1 resume,2 load,3 save,4 quit
+2aefc options_resume_game        # rebuild in-game screen after menu
+2c198 show_wait_screen           # wait.img
+35434 wait_frames                # wait N vertical retraces
+3d2c0 draw_start_message         # 'WELCOME TO QUARANTINE'/zone name + 'PRESS ANY KEY...'
+3d340 draw_game_over_message
+3d360 draw_paused_message
+3d404 text_set_pos
+133b0 pause_loop
+133e4 render_three_frames        # run objects+HUD+blit+flip x3 (fill all VGA pages)
+# ---- copy protection ----
+47f14 copyprot_check_answer      # compares 3 typed digits 0x8e710..12 with pw.enc answer
+47f98 copyprot_draw
+48210 copyprot_input             # Enter: attempts-- (0xa9244), submit flag 0xa9254; digits via 13250
+474cc copyprot_draw_text_line
+47bd0 text_center_x              # guess
+13250 text_input_edit            # guess: edits char/digit buffer 0x8e710 from keys
+# ---- game / level flow ----
+326a8 reset_level_state          # clears pause/menu/request flags, timers, zone=?, etc.
+3297c reset_player_inventory     # weapons/upgrades cleared, hp 0x93920=400, money 0x93926=start money
+2b530 level_load                 # actors, walls, block styles, floor, palette, radar icons, coll/trig, sky
+2b704 level_start                # place objects/player, cab HUD, palette
+31d70 zone_teleport              # guess: door/bay types 10..14 switch zone
+# ---- bay (shop) / exit terminal ----
+11224 bay_weaponking_screen      # weapking.img (bay type 3)
+11284 bay_repairman_screen       # repairma.img
+112e4 bay_shop_frame
+1135c bay_shop_input             # Esc leave, Enter/Space -> bay_shop_select
+1284c bay_shop_select            # buy: money 0x93926 -= price 0x8e76c
+118a4 bay_shop_draw
+12d04 baylink_exit_terminal      # bayl0001.img/baylink.kpg, password entry (3 tries)
+12f94 baylink_frame
+13374 baylink_check_password     # prefix-compare 0x8e710 with 0x8413c[zone]
+3d6a4 terminal_draw_text
+
+# ==== objects / AI / weapons / input / player (obj fork) ====
+# names_core_obj.txt - object system / AI / weapons / player / input (core objects fork)
+# ---- object table: 50 slots x 0x7c bytes at 0x8fc20; think fn at +0 is the object's state ----
+8fc20 obj_table                  # 50 x 0x7c; +0 think ptr (0 = free)
+9394e obj_cur_index              # byte, slot currently running (read as [0x9394b]>>24)
+88c40 obj_group_slot_ranges      # (start,end) u16 pairs: g0=0..10, g1=10..30, g2=30..50
+930f8 street_pool_slots          # 20 u16 slot indices (group 1) used for map/ambient actors
+32a20 obj_clear_all
+32a60 obj_spawn_from_top         # (think, group) first free slot searching downward; -1 = all 50
+32acc obj_spawn                  # (think, group) first free slot ascending -> slot or 0
+32b38 obj_set_think_self         # state change of current object
+32b5c obj_set_think              # (slot, think)
+32b78 obj_run_all                # per frame: call think(slot) for slots 0..49
+32bc0 obj_kill_self
+2c030 level_spawn_core_objects   # player(31210) slot0, particles, anim textures, puffs, 20 street slots, cockpit overlay+render camera at top slots
+41460 rand8                      # table-driven random byte (0x8aa7e[++idx & 0xff])
+412e0 drawlist_add               # queue sprite for 3D view (max 40, list 0x8f160, 24-byte entries)
+4138c drawlist_add_ex            # same + extra flag byte
+2d50c obj_set_velocity_polar     # (angle 1/16deg, speedidx) -> +0x10/+0x12 via sincos * 0x8f9a0[spd] >>11
+2d67c obj_move_polar             # set velocity then x+=vx, y+=vy
+2dc4c obj_add_player_velocity    # projectile inherits cab velocity
+2dc9c obj_spin                   # +0x14 angle += n*16 (wrap 0x1680)
+19e58 obj_despawn_release_cell   # clears map-cell spawn ptr (+0x6c), think -> 4c640 (idle street slot)
+2569c obj_far_from_player        # >5 cells away -> 1 (despawn test)
+2694c obj_touches_player         # |dx|,|dy| < 48 units and z >= -25
+26adc obj_find_colliding         # vs the 20 street-pool objects -> slot or -1
+2dd18 projectile_move_and_hit    # hit object -> weapon damage (2e1f8) ret 1; hit wall (map_collide_move) ret 2
+43e58 obj_overlaps_player        # guess: bounding-box test object vs cab
+254e0 street_pool_alloc          # (first,last) free street slot -> slot / -1
+4c640 street_slot_idle           # think of unused street slot (clears active flag)
+# ---- player (cab) ----
+315f4 player_spawn_think         # -> 31210
+31210 player_think               # slot 0: timers, state 0x9393a, then physics/collision/triggers/hotkeys
+1ad98 player_drive_physics       # input -> speed 0x93418(8.8), steer 0x937fe, heading 0x8ec90, pos 0x932f0/f4 (1/8 units) -> 0x93480/84
+1b340 player_update_view_heading # 0x9387c = heading (+ look offset)
+25d7c player_apply_knockback     # impulse 0x938f8 along 0x9390e, decays by 0x8faa0
+25e30 player_collide_prep        # guess
+260c8 player_collide_map         # wall hits: bounce, damage (31f88), sounds; 'angle ERROR!!!'
+26c48 player_collide_objects     # vs street pool; dispatch on obj +0x24 class (table 0x26c1c)
+2e240 player_ram_objects         # guess: cab vs projectiles/objects damage exchange
+316c0 player_block_triggers      # guess: per-cell triggers (bays/doors -> 31d70, wave.spr, money)
+26514 player_terrain_effects     # guess: surface/speed effects from cell class
+32008 player_apply_spin          # spin-out for 0x9380a frames, dir 0x937fc
+32114 player_hazard_damage       # guess
+31e08 hud_view_mode_update       # F1/F2/F3 cockpit/HUD modes (0x93924)
+2cf0c hud_view_mode_keys         # F1..F3 -> 0x93924
+31e80 hud_split_sync             # enable/disable split-screen HUD to match mode
+31eac player_bump_update         # camera bob from table 0x88b8e -> z 0x93488
+31f20 player_bump_start
+31f44 player_shake_start         # guess
+# ---- weapons ----
+915b8 weapon_table               # 5 x 8 bytes: +0 u16 level (0=not owned,1..4), +4 u16 ammo
+2d454 weapon_fire                # Ctrl/joy button: dispatch current weapon 0x93884
+2d4cc weapon_cycle               # Alt: next owned weapon
+2e100 weapon_set_cooldown        # refire delay 0x93880 from 0x87038[weapon][level]
+26d40 special_launch             # Space: spawns 26f28 if item count 0x915e4
+28d40 weapon0_fire
+29840 weapon1_fire
+277c0 weapon2_fire
+238b0 weapon3_fire
+2de50 weapon4_fire_l1
+2dea0 weapon4_fire_l2
+# ---- AI / actors ----
+25240 spawn_dispatch             # per frame (state 2): 5-phase round robin of spawners + periodic enemy spawn
+25350 spawn_trigger_zones        # cell id matches 0x860e8[level] -> 4d8b0 / 4f3b4
+25590 spawn_pick_probe_cell      # ring cell around player (table 0x86062) -> 0x9330c/0x93308
+25828 spawn_ambient_peds         # guess: spawns ped types 4/7/8 (1e430/1e1a8/1e020)
+259ac spawn_ambient_enemy        # first free of 10 street slots -> 16f20
+16f20 enemy_spawn_ambient
+170d8 enemy_spawn_on_road        # guess
+48a40 enemy_spawn_periodic       # every 40 frames in mission modes 2/3
+17aa0 enemy_vehicle_think        # main enemy vehicle AI (state 0x9386c / behaviour 0x9386a copies)
+1b3ec ped_think                  # people AI; behaviour type obj+0x28 (1..15, table 0x1b390)
+1eea8 ped_init                   # (slot, type): think 1b3ec, class 4, hp 10
+1e720 passenger_eject            # E key: drop passenger (ped type 2)
+3224c package_toss               # guess: E key in delivery missions -> 32324
+32324 tossed_package_think       # arc + shadow (shad8dk); lands in target rect 0x938fa..0x93900
+4c758 cityobj_spawn_a            # map spawn types 1-3
+4c784 cityobj_setup_a
+4c6c8 cityobj_think_a
+4c65c cityobj_hit
+4c800 cityobj_knocked            # struck by cab: flies off with cab heading/speed
+4d4a0 city_gun_turret_think      # citygun.spr, aims (atan2) and fires
+2161c enemy_mine_think           # emines.spr, damages cab on touch
+21e90 enemy_mine2_think
+21a38 enemy_plasma_shot_think    # eplasma/blammog
+49778 enemy_plasma_think
+3da4c explosion_think            # 12 frames then free
+3dacc explosion_think_b
+3db4c explosion_think_release
+3d9b0 explosion_think_c
+3e420 explosion_draw_frame
+4aa8b sound_play_at_distance     # explosion sound variant 0x24/0x25 by distance
+3e1f8 particles_think            # 8 debris/spark particles 0x9de70 (effects.spr)
+3e3e8 particles_init_think
+2412c smoke_puffs_think          # 12 puff entries 0x8e7a0
+3609c anim_textures_think        # cycles animated wall textures
+46448 random_explosions_think    # guess: mission event, random blasts around object
+2d114 cockpit_overlay_think      # damage/effects overlays drawn after 3D view
+4601c mission_active_update      # 0x9390a>0: countdown 0x938fa:0x938f4, states 1..11, 0x63
+14a30 obj_hitflash_decay         # guess: 0x93494[50] counters ++ up to 4
+53108 per_second_update          # guess
+# ---- timing / input ----
+308fc timer_tick_cb              # SOS timer event (rate arg 0x13): ++0x937ce (ticks), ++0x937d4 (ticks this 4-frame window)
+30924 timer_install_tick
+30944 timer_remove_tick
+10844 update_framerate_tables    # fps 0x937d0 changes >3: 0x8f9a0[i]=i*12/fps, 0x8f790[i]=i*fps/12
+2fe84 joy_set_timeout
+2fe8b joy_measure_timeout        # guess: calibrates port-0x201 timing loop count
+2fef4 joy_read_axis              # PIT-timed port 0x201 axis read
+2ff60 joy_timer_poll             # SOS timer cb: alternately reads X (0x8ec6c) / Y (0x8ec6a)
+2ffa0 input_kbd_null             # keyboard mode: keys read directly from 0x91458
+2ffa8 input_joy_tm               # "TM": X->steer, Y->gas/brake, buttons -> Ctrl/Space keys
+30194 input_joy_j2
+30304 input_joy_j3
+
+# ==== renderer (render fork) ====
+# names_core_render.txt - 3D renderer (core agent, renderer fork)
+# (sprite/wall column names already in names_spr.txt / names_img.txt are not repeated here)
+# ---- frame driver ----
+38f80 set_view_window_for_hud    # copies per-HUD-mode view bounds 0x9d4b0..0x9d4c8 -> 0x88cbe..0x88cc4
+38d30 build_view_mask_spans      # reads cockpit overlay in VRAM per plane; zero pixels = see-through; RLE spans -> 0x99630
+3d170 render_set_funcptrs_init   # same pointers as render_set_funcptrs (high detail)
+3d274 render_set_funcptrs_lo     # low detail (pixel-doubled) variants
+39300 draw_sky_hi                # *0x932d4 high detail -> draw_sky_or_clear(0, buf)
+39314 draw_sky_lo                # *0x932d4 low detail  -> draw_sky_or_clear(1, buf)
+3932c draw_sky_or_clear          # sky strip scrolled by heading (deg*16/18) / or fill colour 0x93953
+390f0 blit_view_spans_hi         # *0x932d8: copy offscreen planar buf -> VGA back page through cockpit mask spans
+391f4 blit_view_spans_lo         # low detail: 2 planes, map mask 3 / 0xC (double-width pixels)
+# ---- cell / BSP stage ----
+3ff60 cmp_dist_desc              # qsort comparator (b-a)
+54d1d qsort                      # Watcom CLIB qsort(base,n,size,cmp)
+40964 render_draw_list           # executes draw list in order (painter's): flats, walls, sprites, billboards
+3fdb4 block_animate              # guess: per-city animated block types (rotates floor-poly texture orientation)
+41594 get_ground_height          # height of floor polygons of the block under (x,y)
+44050 render_nullsub             # empty hook
+# ---- transforms / math ----
+30ae4 sincos16                   # angle in 1/16 deg (0..5759); quarter table 0x871a8 (1441 words, 1.0=0x800)
+30bd8 set_view_angle             # 0x8ed28=cos, 0x8ed2c=-sin (1.11 fixed)
+30980 atan2_deg                  # returns degrees 0..359; table 0x88868 (257 words, ratio*256 -> 0..45 deg)
+30cc8 xform_points_to_view       # rotate (x-px,y-py) by view angle >>11, subtract camera -> 16-bit pairs
+30c0c rotate_points6             # guess: rotate 6-byte points about pivot (>>8)
+30d54 project_points6            # x' = x*256/z+160, y' = y*256/z+100 (z clamped >=12)
+30dc8 project_points_h           # project with height h: x=x*256/z+160, y=(h-camz)*256/z+100
+30e3c project_points_y           # y only
+30e90 build_rot_grid_tables      # 17-entry tables 0x8eca0/0x8ece4: k*cos>>6, k*sin>>6 for 32-unit vertex grid
+30f38 xform_block_verts          # vertex (x>>5,y>>5) -> view via grid tables minus cell-relative camera
+30fb0 rotate_vec_by_view         # rotate a 2D vector by view angle
+# ---- rasterizers ----
+36134 span_tex64_hi              # *0x932dc: self-modifying entry into unrolled span (table 0x88d9d)
+361a6 span_tex64_lo              # low detail variant (table 0x892a1)
+36225 span_unrolled_hi           # 320 unrolled pixels: tex64x64[(u<<6|v)&0xfff] -> colormap -> planar dest
+37e4d span_unrolled_lo
+398a6 col_unrolled_opaque        # 200 unrolled rows (entry table 200 ptrs), stride 80, v in 22.10
+3a778 col_unrolled_transparent   # same but skips texel 0
+3be60 spr_scale_blit_lo
+3c9c8 wall_draw_multi_lo
+3b970 build_vstep_table          # 0x9d500[h] = 0x20000/h ; then build_row_dist_table
+43ff0 build_row_dist_table       # 0xa87e8[row] ~ row-100 (signed), used as divisor for floor depth
+# ---- VGA plane helpers ----
+34768 vga_seq_index              # out 3C4,al
+34771 vga_seq_data               # out 3C5,al (map mask)
+3477a vga_read_map               # GC index 4 = al
+# ---- data ----
+8a9b8 cell_scan_counter          # word; followed by 49 (dx,dy) word pairs at 0x8a9ba: rings 3..0 (back-to-front)
+8aba8 block_ptr_table            # 128 x block struct ptr (cell & 0x7f)
+871a8 sin_quarter_table          # 1441 x u16, 0..0x800, step 1/16 degree
+88868 atan_table                 # 257 x u16 degrees
+88c58 fog_distance               # word: depth*256/fog -> 0..0xfff shade (default 100/110)
+88c5a fog_blend_table            # 16 x u16 blend factors /16 per colormap
+88c7a depth_to_colormap          # 64 x u8 colormap index per depth level
+929c0 depth_colormap_ptrs        # 64 x ptr into 16 colormaps (256 bytes each, block at [0x93320])
+93ae0 colormap_ptrs              # 16 x ptr
+93b20 cur_colormap               # colormap used by span/column drawers
+88d9d span_entry_hi              # 320 x entry ptr into span_unrolled_hi
+892a1 span_entry_lo
+897c8 col_entry_opaque
+89ae8 col_entry_transparent
+89e08 plane_offsets              # 0,0x3e80,0x7d00,0xbb80
+9e690 draw_list                  # 600 x 20-byte entries, count 0xa1660
+8f160 render_obj_table           # 24-byte entries registered by objects each frame, count word 0xa166a
+93474 view_cam_pos               # x,y,z dwords used during render (copy of 0x93480)
+93480 cam_pos                    # x,y,z (z = eye height)
+9387a view_heading               # word at 0x9387c = heading in 1/16 deg
+93370 offscreen_buf              # 64000 bytes, planar order: plane p at p*0x3e80, 80 bytes/row
+933e8 floor_tex_base             # 64KB-aligned: 16 floor textures 64x64 (index<<12)
+
+# ==== main loop / HUD (core) ====
+143f0 cockpit_indicators_draw    # after blit: weapon icon / warning lights drawn on back page (HUD mode 2)
+144d4 cockpit_weapon_icon_a      # guess (by weapon level)
+145b8 cockpit_weapon_icon_b      # guess
+14688 cockpit_weapon_icon_c      # guess
+146fc cockpit_indicator_146fc    # guess (flag 0x938a6)
+14750 cockpit_indicator_14750    # guess (flag 0x9388e)
+147b8 cockpit_indicator_147b8    # guess (flag 0x938be)
+14850 cockpit_warning_light_anim # blinking light + looping alarm samples
+4ad56 sound_loopA_start          # looping SOS sample on channel struct 0x8c0f0
+4ae36 sound_loopA_stop
+4ae7b sound_loopB_start
+4af5b sound_loopB_stop
+2e380 hud_update                 # HUD mode 2 only: redraw changed HUD gauges directly into VGA HUD area 0xa0000
+2e424 hud_draw_boost             # guess: Tab-boost count 0x925a4 (blinks when 0x937d8)
+2e4e0 hud_draw_target_compass    # guess: atan2 to target/fare destination + font2 text
+2eb28 hud_compass_helper
+2eb84 hud_draw_gauge_9387a       # guess
+2ebec hud_draw_radar             # street-pool objects transformed relative to cab -> radar dots
+2ed70 hud_draw_weapon            # current weapon 0x93884 / ammo 0x915ba
+2ef18 hud_draw_hull              # hull hp 0x93920 / max 0x9391e
+2f1e0 hud_draw_gauge_915e2       # guess
+2f3a0 hud_draw_fare_meter_money  # money 0x93926, fare meter 0x938e8/0x934fe, passenger flag 0x88c4c
+2f738 hud_draw_gauge_92592       # guess
+2f828 hud_draw_steering          # steering 0x937fe / spin dir 0x937fc
+2f8c0 hud_draw_gauge_8eb50       # guess
+2f9a8 hud_draw_armor             # guess: armour 0x92596..0x9259a
+2fc04 hud_draw_mission_timer     # guess: 0x937a2..0x937aa digits
+# ---- key globals (core) ----
+93956 game_state                 # byte: 0 quit, 1 playing, 2 game over, 3 (re)start level
+9380c screen_request             # 1 bay, 2 city map, 3 exit terminal, 4 zone finished (jump table 0x1014c)
+93938 pause_flag
+9393c menu_request_flag
+9392a overlay_message_id         # 1 start, 2 game over, 3 zone welcome
+93918 zone_fx                    # 16.16; word 0x9391a = current zone 0..4 (5 = tunnel)
+93924 hud_mode                   # 2 = full cockpit HUD (F1/F2/F3)
+937ce timer_ticks                # ++ by timer_tick_cb (19 Hz event)
+937d4 ticks_this_window          # ticks during last 4 frames
+937d0 fps_measure                # avg of 4 samples of 70*4/(5*ticks) (ticks@~18.2 Hz -> ~ frames per 1/14 s * ...)
+933f4 game_seconds               # accumulated ticks*5/91
+932c8 input_handler_ptr          # joystick handler (kbd/TM/J2/J3)
+932d8 fp_blit_view               # 390f0 hi / 391f4 lo
+932dc fp_span_tex                # 36134 hi / 361a6 lo
+932e4 fp_spr_scale               # 3b9c0 hi / 3be60 lo
+932c0 fp_spr_scale_flip          # 3bc0c
+932d4 fp_draw_sky                # 39300 hi / 39314 lo -> draw_sky_or_clear
+932e8 fp_wall_multi              # 3c514 hi / 3c9c8 lo
+a9556 sound_enabled
+a9548 sos_hDriver

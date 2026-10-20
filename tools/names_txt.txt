@@ -1,0 +1,56 @@
+# names assigned by the text/audio/savegame analysis (see notes/text_audio.md)
+# startup / config
+10010 load_install_config        # cdtype.dat, cd.dat, normal.dat; chdir to CD if cdtype==0
+1015c game_main                  # argv: "sassy version", "noengine"
+10918 play_ending
+30420 load_input_dat             # %s\input.dat: "TM"/"J2"/"J3"/else keyboard + 20 bytes calibration
+4a41c sound_init                 # %s\sound.dat = HMI SOS device id (u16), 0 = no sound
+4a63a sound_load_vocs            # loads 44 VOCs from table 0x8bf36 into DOS memory
+4a865 sound_play                 # (index 0..43) -> sosDIGIStartSample, pitch = rate*65536/11000
+4abc4 sound_engine_loop          # loops sample 43 (eng7.voc) unless "noengine"
+4b010 voc_play_stream            # one-shot full-length VOC (title/hypno/explo1)
+4b27c voc_wait_done
+# CD / MSCDEX
+4bc50 fopen_wait_cd              # if cdtype==0: stop CD audio, wait for disc (wait.gif), fopen
+4bd7c mscdex_init                # int 2Fh AX=1500h
+4bfc4 cd_wait_disc
+4c02c cd_music_next_track
+4c0d4 cd_music_start
+4c128 cd_read_audio_info
+4c1e4 cd_play_track
+4c2f4 cd_device_status           # IOCTL input 6
+4c318 cd_audio_stop              # cmd 85h
+4c348 cd_media_changed           # IOCTL input 9
+4c378 cd_audio_play              # cmd 84h
+4c3b4 print_hmsf
+4c40c mscdex_request             # DPMI 300h -> int 2Fh AX=1510h, dev request cmd in eax
+# data loaders
+12bb4 load_bstock_enc            # shop stock for current level
+1166c shop_compute_price
+455fc load_game_enc              # cash, weapon/repair price tables
+45748 load_enemy_enc             # enemy vehicle/group stats for current level
+4ff10 load_fare_strings          # fare.enc / fare%d.enc, XOR 0x55, 6 strings -> 0xa9be0[]
+4fdd8 fare_text_typewriter_step
+# progression / missions
+45a84 progression_reset          # 0x937ac=2 (fares until first mission), 0x938d8=0
+45aa4 progression_next_mission   # returns 2m+1 (A text) / 2m+2 (B text) or 0
+45b18 progression_fare_done
+45b58 progression_mission_failed # sets bit7 of 0x938d8 -> B-variant text next time
+45b9c mission_setup_dispatch     # switch on 0x9390a (-11..-1)
+44d40 passenger_random_appearance
+17a18 enemy_pick_group
+1759c enemy_spawn_init
+2e1f8 enemy_take_weapon_damage   # hp -= GAME.ENC weapon damage
+31f88 player_take_damage         # armor then hull
+# copy protection / save
+47c44 copy_protection_check      # pw.enc
+48198 text_draw_number
+46fa0 make_save_filename         # sprintf(0xa91e0,"%s\\save%d.gam",normal_dir,n)
+46fc0 save_load_menu
+476d8 read_save_descriptions
+47934 clear_save_descriptions
+478e8 save_slot_first_byte       # '0' = empty
+479b0 save_game
+47a4c load_game
+47ae4 save_swizzle_object_ptrs
+47b78 save_unswizzle_object_ptrs
