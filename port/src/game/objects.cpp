@@ -468,9 +468,10 @@ void ObjectSystem::run_tag_init(int slot) {
             o.turret_target = 30;  // +0x36
             break;
         }
-        case TagKind::Toilet:  // 0x4e574: frees itself outside PCITY
-            if (city_ != 2) { release(slot); break; }
-            [[fallthrough]];
+        case TagKind::Toilet:  // 0x4e574: frees itself outside PCITY (mission_actors.cpp)
+            o.think = Think::ToiletInit;
+            toilet_think(slot, *spawn_cab_);
+            break;
         default:
             // TODO(peds, street objects, turrets, generators): their init and think.
             // Until then the object holds its pool slot like the original would
