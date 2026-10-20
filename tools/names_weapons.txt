@@ -1,0 +1,254 @@
+# names_weapons.txt - player weapons, projectiles, effects, enemy weapons, destruction (weapons agent)
+# See notes/weapons_spec.md. Entries here override earlier names_*.txt where they correct them.
+# ---- globals ----
+93880 weapon_cooldown            # s16 frames; -1/frame in player_think; set by weapon_set_cooldown
+93882 fire_heading               # s16 low word: view_heading - look_dir*16 (cab forward, 1/16 deg); high word = current weapon
+93884 current_weapon             # s16 slot 0..4 or -1
+9388c aim_heading                # s16 heading + look_dir*16
+93934 anim_tick                  # s16 12 Hz divider: 0 once every fps_mul[1]+1 frames (NOT a pause flag)
+9392c fire_phase_div
+93936 fire_phase_a               # 0..5 FIRE.SPR phase
+93932 fire_phase_b
+938e6 roofgun_busy
+938a2 hood_busy
+9389a punisher_rate_ctr
+93886 shocker_wave_heading
+93888 shocker_anim_idx           # index into 0x8423e
+93890 shocker_wave_active
+93470 shocker_wave_x
+9346c shocker_wave_y
+93894 mortar_zone_active
+9344c mortar_zone_x
+93450 mortar_zone_y
+938c6 saw_active
+9388a backstabber_armed
+938a0 saw_contact_ctr
+938aa saw_ammo_ctr
+938b6 special_active
+93898 special_shot_ctr
+862c0 special_tracer_side
+8e9d0 impact_fx_list             # 4 x 16 bytes {x,y,z,seq ptr}
+93518 sweep_hit_x                # dword world hit point from collide_sweep_block_walls
+93514 sweep_hit_y
+8423e shocker_frame_table        # 37 words, -1 terminated
+87038 weapon_cooldown_table      # dword [6 weapons][6 levels] -> fps_mul index
+925b0 weapon_records             # GAME.ENC 30 x {price, damage, max_ammo, ammo_price}
+a9160 enemy_dmg_table            # s16[10] ENEMY.ENC per level; used idx 0,3,4,5,7,8,9
+93826 enemy_rel_side
+93834 enemy_rel_heading
+93878 enemy_rel_lat
+93494 vehicle_bump_cooldown      # word[50]
+9de70 particle_list              # 8 x 24 bytes
+88cd6 ai_junction_dir_table
+# ---- inventory / dispatch ----
+2d40c weapon_select_first        # current = first owned slot 0..4, else -1
+1200c shop_buy_weapon            # level = slot+1, ammo = max_ammo, current = category (not for cat 5)
+# ---- shared helpers ----
+2d2e0 impact_fx_spawn            # (x,y,type,sub,variant,z) EFFECTS byte seqs 0x86fd4
+2d834 obj_place_from_cab         # (deg, dist) current slot, around cab heading
+2d99c obj_place_from_cab_slot    # (slot, deg, dist)
+2d8e8 obj_place_self_from_view   # (deg, dist) around view_heading
+2e058 obj_place_from_view        # (deg, dist, slot) around view_heading
+2d760 obj_offset_polar           # (slot, a16, dist)
+2d7c8 obj_offset_self_polar      # (a16, dist)
+2d5ac obj_set_velocity_raw       # (a16, v) no fps scaling
+2d616 obj_set_velocity_fps       # (a16, spd>=0) via fps_div_table
+24c34 obj_gravity_to_floor       # (off) fall accel to fps_mul[16]; 1 = hard landing
+28250 obj_rel_view_div32         # target -> (vx/32, vz/32) in 0x93448/0x9344a
+# ---- slot 0 roof gun ----
+28f08 roofgun_burst_think        # PUNISHER/BANSHEE controller
+29044 roofgun_hitscan            # 20 x 56 units; dmg slot 1
+292b4 punisher_tracer_spawn
+293ac banshee_tracer_spawn
+29468 roofgun_tracer_think       # cosmetic CANNON tracer
+294f8 shotgun_think              # piercing slug
+297bc shocker_init_think
+296ac shocker_wave_think         # white flash + wave, blows enemies away
+# ---- slot 1 hood ----
+29b94 belcher_spawn_think
+299b8 belcher_think
+29ec4 mortar_spawn_think
+29cc8 mortar_think
+29fe8 mortar_spawn_fragments
+2a0ec mortar_fragment_think
+2a63c explosion_spawn_big_at_self # explosion_think object at self, size<<3
+2a5a4 flamer_init_think
+2a1e8 flamer_think
+2a6f4 fission_think
+# ---- slot 2 missiles ----
+27f50 missile_common_init
+27a08 reaper_init_think
+278b8 reaper_think
+27ee8 hideshriek_init_think
+27e60 snakebite_init_think
+27a80 homing_missile_think
+28050 missile_seek_target
+288bc snakebite_split
+28a28 snakebite_child_think
+28bf0 missile_draw_rotated       # (0 MISSILE / 1 EMISSILE) 16-view composite
+28558 obliterator_init_think
+282d0 obliterator_think
+2817c obliterator_find_targets
+285e0 obliterator_drop_bomb
+28720 obliterator_bomb_think
+# ---- slot 3 mines ----
+23b10 widowmaker_init_think
+23a08 widowmaker_think
+23d04 spikemine_init_think
+23bd0 spikemine_think
+24014 devastator_init_think
+23df0 devastator_think
+24934 groundround_init_think
+2452c groundround_think
+24a20 groundround_draw
+24b18 groundround_seek_target
+# ---- slot 4 rear / special ----
+3e4d8 explosion_in_face_think    # 64 units ahead of camera, size 0x800, 12 frames (Backstabber, enemy missile head-on)
+26f28 special_gun_init_think
+26d88 special_gun_think
+26f78 special_hitscan_shot
+274ac special_tracer_spawn
+2771c special_tracer_think
+# ---- AI helpers reused by weapons ----
+16ed8 ai_turn_dir
+169ac ai_turn_step               # (rate) fps_div[rate] deg/frame toward 0x93872
+16e90 ai_turn_dir_shortest
+469b8 heading_step_to_target
+19658 ai_lane_center
+267ac obj_lookahead_road
+16844 ai_cross_pick
+16e38 ai_corner_turn
+168a4 ai_tjunction_pick
+16260 ai_set_turn_target
+16ddc ai_corner_turn_r12
+# ---- enemy weapons ----
+214c4 enemy_rel_to_player
+21440 enemy_xform_to_view
+4690c enemy_attack_dispatch
+467e0 enemy_attack_select
+22c20 enemy_rear_gun_trigger
+1a7dc enemy_attack_chase
+1a8ec enemy_attack_lead
+2259c enemy_attack_generic
+46e48 enemy_attack_mission_wander
+46f28 enemy_attack_evade
+22500 enemy_retaliate
+227d8 enemy_front_fire
+2265c enemy_rear_fire
+19f24 enemy_attack_done
+22894 enemy_front_gun_burst
+229cc enemy_rear_gun_burst
+22b2c spawn_tracer
+4e370 tracer_think
+4dfe4 tracer_draw
+21968 spawn_fireball
+2161c enemy_fireball_think       # was enemy_mine_think
+22258 spawn_missile
+21ff0 enemy_missile_think
+22440 enemy_mine_drop_state
+21d8c spawn_dropped_mine
+21e90 dropped_mine_think         # was enemy_mine2_think
+22fbc spawn_walking_mine
+22d3c walking_mine_think
+23138 walking_mine_draw
+21a38 plasma_shell_think         # was enemy_plasma_shot_think (boss mortar shell)
+49af4 spawn_plasma_shell
+49968 boss_mortar_state
+48e8c enemy_boss_state
+48ef4 boss_patrol_aim_fire
+49290 boss_strafe_fire
+4969c spawn_boss_plasma
+49778 boss_plasma_think          # was enemy_plasma_think
+49c40 enemy_turret_vehicle_aim
+49e58 enemy_turret_vehicle_fire
+4d8b0 citygun_spawn
+4d9ac citygun_place
+4d778 citygun_fire
+4db28 citygun_bullet_think
+4e2e0 wallgun_setup
+4e0c8 wallgun_think
+4f3b4 missile_launcher_setup
+4f1fc missile_launcher_think
+4edf0 bomber_setup
+4ecdc bomber_think
+4ef90 spawn_bomb
+4f07c bomb_think
+4d2a0 thrown_obj_think
+4cf98 rooftop_dropper_think
+4d0e8 rooftop_dropper_setup
+4d184 thrown_obj_launch_params
+1f040 ped_throw_step
+141c0 boss_tracer_fire
+13614 boss_hover_think
+13460 mission_flyboss_start
+218c4 spawn_rear_blob_unused
+217b4 rear_blob_think_unused
+# ---- effects ----
+3dbdc enemy_wreck_dispatch
+3dca4 wreck_air_think
+3dd54 wreck_flip_update
+3de3c wreck_explo_only
+3df08 wreck_on_ground
+3dfe4 draw_burnt_wreck
+3e074 particle_burst5
+3e094 particle_spawn
+3e47c explosion_draw_small
+3e552 spr_blit_linear_planar_unused
+3ec30 fog_flash_a_unused
+3ed04 fog_flash_a_init_unused
+3ed50 fog_flash_b_unused
+3ee04 fog_flash_b_init_unused
+3ee34 player_death_bulletholes
+3547c dac_set_main_palette
+35450 fog_flash_decay
+466c4 random_explosions_start
+4aafd ped_scream
+14a30 vehicle_bump_cooldown_tick # was obj_hitflash_decay
+240fc puffs_clear
+24214 puff_spawn_beside_obj
+243ac puff_spawn_beside_wave
+18154 enemy_vehicle_draw
+18cac fire_draw
+# ---- destruction ----
+197a4 enemy_despawn_far
+19f64 enemy_hop_set
+1a014 enemy_hop_jolt
+1a0d8 enemy_hop_update
+1a5e8 enemy_area_effects
+482c8 enemy_damage_check
+48694 enemy_destroy
+4879c enemy_out_of_control
+1eb64 enemy_wreck_eject_driver
+1edb8 enemy_ooc_eject_driver
+20f44 kill_count_dec
+15658 enemy_collide_objects
+15c34 enemy_vs_enemy
+1f670 ped_death_check
+20164 ped_area_blast
+1d854 ped_die_runover
+1da4c ped_die_knocked
+1d934 ped_die_shake
+1d794 ped_die_melt
+1d6c4 ped_die_shot
+1e7e0 ped_die_thrown
+1e9e8 ped_die_flung
+1f548 ped_corpse_think
+1eca0 toilet_last_flush
+4c8e0 cityobj_pole_think
+4ca38 cityobj_pole_setup
+4c9f4 cityobj_pole_spawn
+4cabc cityobj_post_think
+4cb7c cityobj_post_setup
+4cb54 cityobj_post_spawn
+4cbf0 cityobj_post_rammed
+4ccd4 cityobj_pushable_think
+4cf18 cityobj_pushable_setup
+4e430 toilet_think
+4e574 toilet_setup
+4e618 toilet_hit
+4f46c mission_toilets_start
+4f524 toilet_spawner_think
+209e8 mission_zombies_start
+20d14 mission_madmob_start
+20f98 mission_football_start
+211dc mission_zoomob_start
