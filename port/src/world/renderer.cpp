@@ -191,8 +191,6 @@ void Renderer::draw_item(const DrawItem& item, Indexed8& screen) {
 namespace {
 
 constexpr int kFogDefault = 110;  // fog_distance for floors and objects
-constexpr int kViewXMin = 0, kViewXMax = kScreenW;
-constexpr int kViewYMin = 0, kViewYMax = kScreenH;  // no cockpit: full screen (spec §9)
 
 int proj_x(int vx, int vz) { return static_cast<int16_t>((vx * 256) / std::max(vz, 12) + 160); }
 int proj_y(int h, int cam_z, int vz) { return static_cast<int16_t>(((h - cam_z) * 256) / std::max(vz, 12) + 100); }
@@ -207,9 +205,10 @@ int wall_angle(const Wall& w) {
     return (a % 360 + 360) % 360;
 }
 
-bool in_x_range(int x) { return kViewXMin <= x && x <= kViewXMax; }
 
 }  // namespace
+
+bool Renderer::in_view_x(int x) const { return view_.x0 <= x && x <= view_.x1; }
 
 int Renderer::row_divisor(int y) const {
     return (y >= 0 && y < static_cast<int>(row_div_.size())) ? row_div_[static_cast<size_t>(y)] : 0;
@@ -233,7 +232,7 @@ void Renderer::draw_sky(Indexed8& screen) {
     int hs = (heading_ & 0xFFF0) / 18;
     int s = (6000 - hs) % 80;
     int voff = std::max(cam_z_ >> 2, 0);
-    for (int y = kViewYMin; y < kViewYMax; ++y) {
+    for (int y = view_.y0; y < view_.y1; ++y) {
         int sr = y + voff;
         uint8_t* row = &screen.px[static_cast<size_t>(y) * kScreenW];
         if (y >= 100 || sr >= 100) {
@@ -316,11 +315,11 @@ void Renderer::draw_wall(const DrawItem& item, Indexed8& screen) {
 
     // 6. Keep the on-screen run of points (plus one either side).
     int a = 0;
-    while (a < n && !in_x_range(sx[static_cast<size_t>(a)])) ++a;
+    while (a < n && !in_view_x(sx[static_cast<size_t>(a)])) ++a;
     if (a == n) return;
     if (a == 0) a = 1;
     int last = a;
-    while (last < n && in_x_range(sx[static_cast<size_t>(last)])) ++last;
+    while (last < n && in_view_x(sx[static_cast<size_t>(last)])) ++last;
     if (last >= n) last = n - 1;
     if (multi) last = n - 1;
     const int start = a - 1;
@@ -345,7 +344,7 @@ void Renderer::draw_wall(const DrawItem& item, Indexed8& screen) {
     const Indexed8* tex = nullptr;
     uint8_t tflags = 0;
     int x = sx[static_cast<size_t>(start)], s = s0;
-    for (int cnt = wt; cnt > 0 && x < kViewXMax; --cnt) {
+    for (int cnt = wt; cnt > 0 && x < view_.x1; --cnt) {
         if (--left <= 0) {
             while (left <= 0 && seg <= last - 1) {
                 left = sx[static_cast<size_t>(seg + 1)] - sx[static_cast<size_t>(seg)];
@@ -358,15 +357,15 @@ void Renderer::draw_wall(const DrawItem& item, Indexed8& screen) {
                 ufrac = (((tex->w - 1) % left) << 10) / left;
             }
         }
-        if (x >= kViewXMin && tex) {
+        if (x >= view_.x0 && tex) {
             int y0 = top >> 10, y1 = (bot >> 10) + 1;
-            if (kViewYMax > y0 && kViewYMin < y1) {
+            if (view_.y1 > y0 && view_.y0 < y1) {
                 const Colormap& cm = fog_.for_shade(s);
                 int mip = tex->h < 60 ? 2 : tex->h < 120 ? 1 : 0;
                 uint32_t vstep = vstep_for(y1 - y0) >> mip;
                 uint32_t v = 0;
-                if (y1 > kViewYMax) y1 = kViewYMax;
-                if (kViewYMin > y0) { v = static_cast<uint32_t>(kViewYMin - y0) * vstep; y0 = kViewYMin; }
+                if (y1 > view_.y1) y1 = view_.y1;
+                if (view_.y0 > y0) { v = static_cast<uint32_t>(view_.y0 - y0) * vstep; y0 = view_.y0; }
                 int col = std::min(ucol, tex->w - 1);
                 bool transparent = tflags & TextureFlags::Transparent;
                 for (int r = y0; r < y1; ++r, v += vstep) {
@@ -433,7 +432,7 @@ void Renderer::draw_floor(const DrawItem& item, Indexed8& screen) {
         minx = std::min(minx, sx[i]);
         maxx = std::max(maxx, sx[i]);
     }
-    if (sy[top] >= sy[bot] || kViewYMin >= sy[bot] || kViewYMax <= sy[top] || maxx < kViewXMin || minx > kViewXMax) return;
+    if (sy[top] >= sy[bot] || view_.y0 >= sy[bot] || view_.y1 <= sy[top] || maxx < view_.x0 || minx > view_.x1) return;
 
     int sh_t = std::clamp((zv[top] * 256) / kFogDefault, 0, 0xFFF);
     int sh_b = std::clamp((zv[bot] * 256) / kFogDefault, 0, 0xFFF);
@@ -446,10 +445,10 @@ void Renderer::draw_floor(const DrawItem& item, Indexed8& screen) {
     const int flow = static_cast<int>(flow_) & 0xFFFF;
     const int flow_u = (flags & 1) ? flow : 0, flow_v = (flags & 2) ? flow : 0;
 
-    int ylast = std::min(sy[bot], kViewYMax - 1);
+    int ylast = std::min(sy[bot], view_.y1 - 1);
     int sh = sh_t;
     for (int y = sy[top]; y <= ylast; ++y, sh += sh_step) {
-        if (y < kViewYMin) continue;
+        if (y < view_.y0) continue;
         // Span extent from the polygon edges (22.10, truncating like the original).
         int xl = INT32_MAX, xr = INT32_MIN;
         for (size_t i = 0; i < n; ++i) {
@@ -468,7 +467,7 @@ void Renderer::draw_floor(const DrawItem& item, Indexed8& screen) {
         }
         if (xl > xr) continue;
         int x1 = xl >> 10, x2 = (xr >> 10) + 1;
-        if (x2 <= kViewXMin || x1 >= kViewXMax) continue;
+        if (x2 <= view_.x0 || x1 >= view_.x1) continue;
         int div = row_divisor(y);
         if (div == 0) continue;
         long long dd = D / div;
@@ -489,12 +488,12 @@ void Renderer::draw_floor(const DrawItem& item, Indexed8& screen) {
         dv = static_cast<int16_t>(dv);
         uint16_t u = static_cast<uint16_t>(du * (x1 - 160) + base_u + flow_u);
         uint16_t v = static_cast<uint16_t>(dv * (x1 - 160) + base_v + flow_v);
-        if (x2 > kViewXMax) x2 = kViewXMax;
-        if (x1 < kViewXMin) {
-            int t = kViewXMin - x1;
+        if (x2 > view_.x1) x2 = view_.x1;
+        if (x1 < view_.x0) {
+            int t = view_.x0 - x1;
             u = static_cast<uint16_t>(u + du * t);
             v = static_cast<uint16_t>(v + dv * t);
-            x1 = kViewXMin;
+            x1 = view_.x0;
         }
         const Colormap& cm = fog_.for_shade(sh);
         uint8_t* row = &screen.px[static_cast<size_t>(y) * kScreenW];
@@ -525,19 +524,19 @@ void Renderer::draw_object(const DrawItem& item, Indexed8& screen) {
     int x0 = sx - (dst_w >> 1), y0 = sy - dst_h;
 
     // spr_scale_blit: dstH+1 rows, column stepping in 22.10.
-    if (x0 + dst_w <= kViewXMin || x0 > kViewXMax) return;
+    if (x0 + dst_w <= view_.x0 || x0 > view_.x1) return;
     int ys = y0, ye = y0 + dst_h + 1;
-    if (kViewYMax < y0 || kViewYMin >= ye) return;
+    if (view_.y1 < y0 || view_.y0 >= ye) return;
     uint32_t vstep = static_cast<uint32_t>((src_h << 10) / dst_h);
     uint32_t vstart = 0;
-    if (y0 < kViewYMin) { vstart = vstep * static_cast<uint32_t>(kViewYMin - y0); ys = kViewYMin; }
-    if (ye > kViewYMax) ye = kViewYMax;
+    if (y0 < view_.y0) { vstart = vstep * static_cast<uint32_t>(view_.y0 - y0); ys = view_.y0; }
+    if (ye > view_.y1) ye = view_.y1;
     if (ys >= ye) return;
     int col_adv = src_w / dst_w, fstep = ((src_w % dst_w) << 10) / dst_w, facc = 0, col = 0;
     int count = dst_w;
-    if (x0 + count > kViewXMax) count -= x0 + count - kViewXMax;
+    if (x0 + count > view_.x1) count -= x0 + count - view_.x1;
     for (int x = x0; count > 0; ++x, --count) {
-        if (x >= kViewXMin && col < src_w) {
+        if (x >= view_.x0 && col < src_w) {
             uint32_t vv = vstart;
             for (int y = ys; y < ye; ++y, vv += vstep) {
                 int row = static_cast<int>(vv >> 10);

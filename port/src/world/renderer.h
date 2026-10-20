@@ -20,6 +20,12 @@ struct Camera {
     double heading = 0;   // degrees; 0 faces +y, 90 faces +x
 };
 
+// Clip window in screen pixels: columns [x0, x1), rows [y0, y1). The
+// projection centre is always (160, 100) whatever the window (spec §9).
+struct ViewWindow {
+    int x0 = 0, x1 = kScreenW, y0 = 0, y1 = kScreenH;
+};
+
 struct ViewPoint {
     int16_t x, z;  // lateral (right is +), depth
 };
@@ -28,6 +34,8 @@ class Renderer {
 public:
     explicit Renderer(const Level& level);
     void render(const Camera& cam, Indexed8& screen);
+    // Driving view through the cab uses rows 37..149; the free camera uses the full screen.
+    void set_view_window(const ViewWindow& w) { view_ = w; }
     // Advances flowing floors (water): the original adds 2 texels per frame;
     // here that is paced at 20 frames per second.
     void advance(double dt) { flow_ += 0x800 * 20.0 * dt; if (flow_ >= 65536.0) flow_ -= 65536.0; }
@@ -61,6 +69,7 @@ private:
     void draw_object(const DrawItem& item, Indexed8& screen);
     void draw_sky(Indexed8& screen);
     int row_divisor(int y) const;
+    bool in_view_x(int x) const;
     const Indexed8* wall_texture(Style st, uint8_t& flags) const;
 
     const Level& level_;
@@ -76,6 +85,7 @@ private:
     FogTables fog_;
     std::array<int, 201> row_div_{};
     double flow_ = 0;
+    ViewWindow view_;
 };
 
 }  // namespace q
