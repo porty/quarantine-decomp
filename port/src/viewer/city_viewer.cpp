@@ -56,8 +56,9 @@ void CityViewer::key_down(Key key) {
 void CityViewer::update(const KeyState& keys, double dt) {
     double speed = (keys.held(Key::Shift) ? 1600.0 : 400.0) * dt;  // world units per second
     double turn = 90.0 * dt;                                        // degrees per second
-    if (keys.held(Key::A) || keys.held(Key::Left)) camera_.heading -= turn;
-    if (keys.held(Key::D) || keys.held(Key::Right)) camera_.heading += turn;
+    // Increasing heading turns left: facing +y on a y-down map, +x is on the left.
+    if (keys.held(Key::A) || keys.held(Key::Left)) camera_.heading += turn;
+    if (keys.held(Key::D) || keys.held(Key::Right)) camera_.heading -= turn;
     camera_.heading = std::fmod(camera_.heading + 360.0, 360.0);
 
     double h = camera_.heading * 3.14159265358979323846 / 180.0;
