@@ -1,6 +1,7 @@
 #include "world/bsp.h"
 
 #include <cmath>
+#include <cstdint>
 
 namespace q {
 namespace {
@@ -27,7 +28,13 @@ void put_be32(std::vector<uint8_t>* trace, int v) {
     trace->push_back(static_cast<uint8_t>(u));
 }
 
-int chop(double v) { return static_cast<int>(std::trunc(v)); }  // __CHP + fistp
+// __CHP + fistp: truncate toward zero. A NaN or out-of-range value gives the
+// x87 "integer indefinite" 0x80000000 (a zero-length wall's normal is NaN).
+int chop(double v) {
+    double t = std::trunc(v);
+    if (!(t >= -2147483648.0 && t <= 2147483647.0)) return INT32_MIN;
+    return static_cast<int>(t);
+}
 
 }  // namespace
 

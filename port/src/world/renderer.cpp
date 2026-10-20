@@ -35,7 +35,7 @@ void insert_objects(const Block& block, const BlockBsp& bsp, int node, std::vect
         const BlockObject& o = block.objects[static_cast<size_t>(i)];
         bool to_a;
         if (n.kind == BspNode::Kind::Wall)
-            to_a = n.nx * (o.x - n.x) + n.ny * (o.y - n.y) > 0;
+            to_a = dot32(n.nx, o.x - n.x, n.ny, o.y - n.y) > 0;
         else
             to_a = (o.z - 1) < n.z;
         (to_a ? a : b).insert((to_a ? a : b).begin(), i);
@@ -142,7 +142,7 @@ void Renderer::collect_cell(int dx, int dy) {
             int node = bsp.root;
             while (bsp.nodes[static_cast<size_t>(node)].kind != BspNode::Kind::Leaf) {
                 const BspNode& nn = bsp.nodes[static_cast<size_t>(node)];
-                bool to_a = nn.kind == BspNode::Kind::Wall ? nn.nx * (lx - nn.x) + nn.ny * (ly - nn.y) > 0 : lz < nn.z;
+                bool to_a = nn.kind == BspNode::Kind::Wall ? dot32(nn.nx, lx - nn.x, nn.ny, ly - nn.y) > 0 : lz < nn.z;
                 node = to_a ? nn.back : nn.front;
             }
             auto& leaf = dynamic_leaves_[static_cast<size_t>(node)];
@@ -165,7 +165,7 @@ void Renderer::visit(const Block& block, const BlockBsp& bsp, int node, const Dr
     };
     switch (n.kind) {
         case BspNode::Kind::Wall: {
-            int side = n.nx * (base.cam_lx - n.x) + n.ny * (base.cam_ly - n.y);
+            int side = dot32(n.nx, base.cam_lx - n.x, n.ny, base.cam_ly - n.y);
             int first = side < 0 ? n.back : n.front, second = side < 0 ? n.front : n.back;
             visit(block, bsp, first, base, leaf_objects);
             emit(DrawItem::Kind::Wall, n.poly);

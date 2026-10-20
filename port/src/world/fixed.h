@@ -25,6 +25,13 @@ inline const std::array<int16_t, kAngleQuarter + 1>& sine_table() {
     return table;
 }
 
+// a*b + c*d in 32-bit wrapping arithmetic, like the original's imul/add. BSP
+// side tests need it: a degenerate wall node carries INT_MIN normals.
+inline int32_t dot32(int32_t a, int32_t b, int32_t c, int32_t d) {
+    uint32_t r = static_cast<uint32_t>(a) * static_cast<uint32_t>(b) + static_cast<uint32_t>(c) * static_cast<uint32_t>(d);
+    return static_cast<int32_t>(r);
+}
+
 inline int wrap_angle(int a) {
     a %= kAngleFull;
     return a < 0 ? a + kAngleFull : a;
