@@ -161,28 +161,36 @@ void ObjectSystem::special_lane_blocks(int block, bool& kc, bool& c0) const {  /
     }
 }
 
-// actor_rel_to_cab 0x214c4: where the vehicle is relative to the cab's view.
-void ObjectSystem::rel_to_cab(const GameObject& o) {
-    VehicleCtx& c = ctx_;
-    const CabState& cab = *c.cab;
+// actor_rel_to_cab 0x214c4: where an actor is relative to the cab's view.
+CabRelation ObjectSystem::cab_relation(const GameObject& o, const CabState& cab) const {
+    CabRelation r;
     ViewPoint v = view_xform(cab.view_heading16, cab.x, cab.y, o.x, o.y);
     int lat = v.x / 32, dep = v.z / 32;
     lat = std::abs(lat);
-    c.rel_fb = -1;
     if (lat < 10) {
-        if (dep >= 0 && dep < 64) c.rel_fb = 0;        // ahead of the cab, within 2048
-        else if (dep < 0 && dep > -64) c.rel_fb = 1;   // behind
+        if (dep >= 0 && dep < 64) r.side = 0;        // ahead of the cab, within 2048
+        else if (dep < 0 && dep > -64) r.side = 1;   // behind
     }
-    c.rel_lat = lat;
-    c.rel_dep = std::abs(dep);
-    int qp = heading_quantize4(cab.heading16), qe = heading_quantize4(o.heading * 16);
+    r.lat = lat;
+    r.dep = std::abs(dep);
+    int qp = heading_quantize4(cab.heading16), qe = heading_quantize4(static_cast<int16_t>(o.heading * 16));
     if (qp == qe) {
-        c.rel_dir = 0;  // same way
+        r.dir = 0;  // same way
     } else {
         int opp = qp + 0xB40;
         if (opp > 0x1670) opp = qp - 0xB40;
-        c.rel_dir = opp == qe ? 1 : 2;  // head-on : crossing
+        r.dir = opp == qe ? 1 : 2;  // head-on : crossing
     }
+    return r;
+}
+
+void ObjectSystem::rel_to_cab(const GameObject& o) {
+    VehicleCtx& c = ctx_;
+    const CabRelation r = cab_relation(o, *c.cab);
+    c.rel_fb = r.side;
+    c.rel_lat = r.lat;
+    c.rel_dep = r.dep;
+    c.rel_dir = r.dir;
 }
 
 // ---------------------------------------------------------------------------
@@ -746,8 +754,9 @@ void ObjectSystem::collide_street_objects(GameObject& o) {
             continue;
         switch (t.cls) {
             case 3: vehicle_vs_vehicle(o, t); return;
-            // TODO(street objects, peds): class 0 pushables, 4 pedestrians, 5/6/10
-            // hazards (§4.7 table). Nothing of those classes is spawned yet.
+            case 4: ped_hit_by_vehicle(o, t); return;
+            // TODO(street objects): class 0 pushables, 5/6/10 hazards (§4.7
+            // table). Nothing of those classes is spawned yet.
             default: break;
         }
     }
@@ -1039,7 +1048,7 @@ void ObjectSystem::vehicle_destroy(GameObject& o) {  // 0x48694
     o.hit_cause = 0;
     const int ground = static_cast<int16_t>(ctx_.floor + enemy_.vehicles[static_cast<size_t>(o.type)].hover - 25);
     if (!flying_type(o) && o.z >= ground - 10) {
-        // TODO(peds): driver_bails 0x1eb64 (1 in 4 drivers run from the wreck).
+        driver_bails(o);  // 0x1eb64: 1 in 4 drivers jump out
         o.spin = 0;  // wreck on the ground
     } else {
         o.spin = 3;  // in the air: plain explosion
@@ -1155,10 +1164,24 @@ void ObjectSystem::vehicle_draw(GameObject& o) {  // 0x18154
 }
 
 void ObjectSystem::draw_for_viewer(const CabState& viewer) {
-    draw_list_.clear();
+    // Vehicles are drawn again for the viewer; the other street objects keep
+    // the billboards their last think queued (a ped's walk view is at most
+    // one frame old).
+    std::vector<RenderActor> old_list;
+    std::vector<int> old_slots;
+    old_list.swap(draw_list_);
+    old_slots.swap(draw_slot_);
     for (int s = kPoolFirst; s < kPoolFirst + kPoolSize; ++s) {
         GameObject& o = obj(s);
-        if (o.think != Think::Vehicle) continue;
+        draw_owner_ = s;
+        if (o.think != Think::Vehicle) {
+            for (size_t i = 0; i < old_list.size(); ++i) {
+                if (old_slots[i] != s || static_cast<int>(draw_list_.size()) >= kMaxDrawEntries) continue;
+                draw_list_.push_back(old_list[i]);
+                draw_slot_.push_back(s);
+            }
+            continue;
+        }
         ctx_ = VehicleCtx{};
         ctx_.slot = s;
         ctx_.cab = &viewer;
@@ -1171,6 +1194,7 @@ void ObjectSystem::draw_for_viewer(const CabState& viewer) {
             else draw_wreck(o);
         }
     }
+    draw_owner_ = -1;
 }
 
 void ObjectSystem::draw_wreck(GameObject& o) {  // vehicle_draw_wreck 0x3dfe4

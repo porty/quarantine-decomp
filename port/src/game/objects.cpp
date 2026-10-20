@@ -29,7 +29,7 @@ constexpr int kStep[4][2] = {{0, 512}, {512, 0}, {0, -512}, {-512, 0}};
 constexpr int kLaneTab[3] = {0x100, 0x170, 0x90};
 
 // Map-tag spawn table 0x85d64 (fn, variant), reduced to what the port runs.
-enum class TagKind : uint8_t { None, Wreck, ParkedArmed, Parked, Blimp, HoverFlyer, Toilet, Unported };
+enum class TagKind : uint8_t { None, Wreck, ParkedArmed, Parked, Blimp, HoverFlyer, Toilet, Ped, Unported };
 struct TagEntry { TagKind kind; int variant; };
 TagEntry tag_entry(int tag) {
     switch (tag) {
@@ -39,6 +39,11 @@ TagEntry tag_entry(int tag) {
         case 38: return {TagKind::Blimp, 0};        // 0x49894
         case 48: return {TagKind::HoverFlyer, 0};   // 0x48cd4
         case 54: return {TagKind::Toilet, 0};       // 0x4e574
+        // Peds and the two ped generators (§5.8; peds.cpp)
+        case 31: case 42: return {TagKind::Ped, 0};
+        case 32: case 45: return {TagKind::Ped, 1};
+        case 36: case 37: case 40: case 41: case 43: case 44: case 60: case 61: case 62: case 63:
+            return {TagKind::Ped, 0};
         case 46: case 47: case 49: case 52: case 56: case 57: case 58: case 59: return {TagKind::None, 0};
         default:
             if (tag >= 1 && tag <= 63) {
@@ -87,6 +92,8 @@ void ObjectSystem::level_start() {
     std::fill(cell_spawned_.begin(), cell_spawned_.end(), uint8_t{0});
     hitflash_.fill(0);
     draw_list_.clear();
+    draw_slot_.clear();
+    fares_ = FareLink{};
     phase_ = 0;
     periodic_timer_ = 0;
 }
@@ -152,13 +159,19 @@ void ObjectSystem::spawn_dispatch(const CabState& cab) {
             map_tag_spawn();
             break;
         case 2: spawn_ambient_enemy(cab); break;
-        case 3: break;  // TODO(peds): spawn_ambient_peds 0x25828 (pool indices 10..19)
+        case 3: spawn_ambient_peds(cab); break;  // pool indices 10..19
         default: break;
     }
 }
 
 void ObjectSystem::run_street_pool(const CabState& cab) {
     draw_list_.clear();
+    draw_slot_.clear();
+    spawn_cab_ = &cab;
+    // Per-frame outputs of the fare ped: the HUD clears the ping after drawing
+    // it; a hail is an event of this frame.
+    fares_.pickup_ping = false;
+    fares_.hailed_slot = -1;
     // Per-frame counters of player_think that the actors read.
     if (horn_timer_ > 0) --horn_timer_;
     if (cab.anim_tick) {
@@ -166,14 +179,23 @@ void ObjectSystem::run_street_pool(const CabState& cab) {
         if (++fire_ctr_b_ > 5) fire_ctr_b_ = 0;
     }
     for (int s = kPoolFirst; s < kPoolFirst + kPoolSize; ++s) {
+        draw_owner_ = s;
         switch (obj(s).think) {
             case Think::StreetIdle: obj(s).state = 0; break;  // street_slot_idle 0x4c640
             case Think::TagInit: run_tag_init(s); break;
             case Think::Vehicle: vehicle_think(s, cab); break;
             case Think::TagStub: tag_stub_think(s, cab); break;
+            case Think::Ped: ped_think(s, cab); break;
+            case Think::PedStander: ped_spawn_stander(s); break;
+            case Think::PedPavement: ped_spawn_pavement_walker(s); break;
+            case Think::PedWalker: ped_spawn_walker(s); break;
+            case Think::DropperGen: dropper_gen_think(s, cab); break;
+            case Think::JumperGen: jumper_gen_think(s, cab); break;
             case Think::Free: break;
         }
     }
+    draw_owner_ = -1;
+    spawn_cab_ = nullptr;
 }
 
 void ObjectSystem::end_frame() {
@@ -186,6 +208,15 @@ int ObjectSystem::count_vehicles() const {
     for (int i = 0; i < kPoolSize; ++i) {
         const GameObject& o = obj(kPoolFirst + i);
         if (o.think == Think::Vehicle && o.state != 0) ++n;
+    }
+    return n;
+}
+
+int ObjectSystem::count_peds() const {
+    int n = 0;
+    for (int i = 0; i < kPoolSize; ++i) {
+        const GameObject& o = obj(kPoolFirst + i);
+        if (o.think == Think::Ped && o.state != 0) ++n;
     }
     return n;
 }
@@ -220,6 +251,7 @@ void ObjectSystem::draw_single(const SpriteBank* bank, int frame, int x, int y, 
     a.frame = frame;
     a.tint = tint;
     draw_list_.push_back(a);
+    draw_slot_.push_back(draw_owner_);
 }
 
 void ObjectSystem::draw_parts(const PartList& list, bool mirror, int x, int y, int z, int size, int tint) {
@@ -237,6 +269,7 @@ void ObjectSystem::draw_parts(const PartList& list, bool mirror, int x, int y, i
         a.parts[static_cast<size_t>(i)] = {art_.bank(p.set), p.frame, p.dx, p.dy};
     }
     draw_list_.push_back(a);
+    draw_slot_.push_back(draw_owner_);
 }
 
 // ---------------------------------------------------------------------------
@@ -350,6 +383,9 @@ void ObjectSystem::run_tag_init(int slot) {
             // (variant 1 sets a home cell; dead code, tag 48 has variant 0)
             break;
         }
+        case TagKind::Ped:
+            run_ped_tag_init(slot);  // (the fare spawner keeps this think until fares are on)
+            break;
         case TagKind::Toilet:  // 0x4e574: frees itself outside PCITY
             if (city_ != 2) { release(slot); break; }
             [[fallthrough]];

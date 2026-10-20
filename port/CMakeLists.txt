@@ -35,6 +35,7 @@ add_library(quar_engine STATIC
   src/game/actor_art.cpp
   src/game/cockpit.cpp
   src/game/objects.cpp
+  src/game/peds.cpp
   src/game/player.cpp
   src/game/vehicle_ai.cpp
   src/viewer/asset_viewer.cpp

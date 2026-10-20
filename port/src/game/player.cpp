@@ -433,7 +433,8 @@ void Player::collide_objects(ObjectSystem& objects) {
         if (!ObjectSystem::overlaps_cab(o, cam_x_, cam_y_, cam_z_)) continue;
         switch (o.cls) {
             case 3: hit_vehicle(objects, s); break;
-            // TODO(street objects, peds): classes 0, 4, 5, 6, 7, 8, 10 (table 0x26c1c).
+            case 4: hit_ped(objects, s); break;
+            // TODO(street objects): classes 0, 5, 6, 7, 8, 10 (table 0x26c1c).
             default: break;
         }
         return;
@@ -545,6 +546,18 @@ void Player::hit_vehicle(ObjectSystem& objects, int slot) {
     e.target_speed = -12;
     e.state = 19;
     speed_fx_ = 0;
+}
+
+// player_hit_ped 0x1dcd4: the ped's side is in ObjectSystem. The cab bumps;
+// only the derived speed word halves (speed_fx is untouched, so the cab does
+// not slow down beyond this frame).
+void Player::hit_ped(ObjectSystem& objects, int slot) {
+    const PedHitResult r = objects.player_hit_ped(slot, cab_state());
+    // TODO(missions): r.knockback (the hover boss): player_hit_knockback 0x142c8.
+    // TODO(effects): r.splats windscreen splats (windscreen_splat_spawn 0x2cff0, cockpit_hud_spec §3.15).
+    if (!r.hit) return;
+    bump_start(0);
+    speed_ = s16(speed_) >> 1;
 }
 
 // player_spin_add 0x32068

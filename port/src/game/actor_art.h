@@ -50,6 +50,13 @@ enum ArtSet : uint8_t {
     ArtExplo,  // explo.spr -> 0x933d0
     ArtShadow,  // shad8dk.spr -> 0x8f5dc
     ArtBlammog,  // blammog.spr -> 0x9335c (air-burst explosion)
+    // Pedestrians, per zone (list 0x86924[zone]): PEDH1-3 in zones 0, 1, 5,
+    // PEDK1-3 + HOVRSET in zones 2, 4, PEDL1-3 + SLUMLORD in zone 3.
+    ArtPed1,        // pedh1 / pedk1 / pedl1 -> 0x933ac
+    ArtPed2,        // pedh2 / pedk2 / pedl2 -> 0x933b0
+    ArtPed3,        // pedh3 / pedk3 / pedl3 -> 0x933b4
+    ArtPed4,        // pedh4 (every zone) -> 0x933b8 (collapse)
+    ArtPedSpecial,  // hovrset / slumlord -> 0x933bc (mission boss; zones 2, 3, 4)
     ArtSetCount
 };
 
@@ -70,6 +77,31 @@ struct PartList {
 std::span<const PartList> vehicle_part_table(int type);
 const PartList& turret_parts(int view);       // type 17 turret, table 0x85084
 const PartList& fire_parts(int list, int f);  // vehicle_draw_fire: list 0 = fireA 0x851dc, 1 = fireB 0x85238; f 0..7
+
+// The pedestrians' part-pointer tables (notes/actors_spec.md §5.7). Entries
+// drawn with two parts carry their second record (the next one in memory).
+enum class PedTable : uint8_t {
+    Walk8,         // 0x85778 type 8 walk: 8 views x 2 strides
+    Walk7,         // 0x857b8 type 7 walk
+    Poses,         // 0x85678 type 4 standing poses; type 8 state 5
+    Pause,         // 0x85728 type 8 state 4, type 12
+    Fare,          // 0x85638 type 10 fare: look (0, 2, .., 14) + wave (0, 1)
+    Manhole,       // 0x856b8 type 3
+    Gunman,        // 0x856e4 type 5, type 8 state 2
+    Thrower,       // 0x8573c type 9, ped_throw_seq
+    Faller,        // 0x85768 type 6
+    Flying,        // 0x856a4 flying body: [vz >= 0]
+    Corpse,        // 0x856ac corpse, still
+    CorpseTwitch,  // 0x856b0 corpse, twitching
+    Thrown,        // 0x8572c thrown and spinning
+    KnockedOver,   // 0x85748
+    DeathTwitch,   // 0x85760
+    RunUnder,      // 0x85714
+    Collapse,      // 0x856f0 (PEDH4)
+    GetUp,         // 0x856d8 type 13
+    Boss,          // 0x841a8 type 11
+};
+std::span<const PartList> ped_part_table(PedTable t);
 
 // The sprite banks of one level. Vehicle sets are loaded only for the types
 // in the level's ENEMY.ENC group list, like level_load_actors.

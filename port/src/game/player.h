@@ -74,6 +74,7 @@ private:
     void jump_start(int n);
     void collide_objects(ObjectSystem& objects);
     void hit_vehicle(ObjectSystem& objects, int slot);
+    void hit_ped(ObjectSystem& objects, int slot);
     int side_of_cab(const GameObject& o) const;
     void spin_add(int n, int dir);
     void bump_start(int row);

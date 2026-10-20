@@ -9,11 +9,14 @@
 // of every field is given next to it. Values are plain ints: the s16/s8
 // wrap-arounds that can matter are applied where the original relies on them.
 //
-// Not ported yet (each place carries a TODO): pedestrians, street hazards,
-// turrets and generators (their map tags hold a pool slot through TagStub so
-// that slot pressure on traffic stays like the original), the periodic
-// flyer, weapons (fire_front/fire_rear, attack bursts, hits), the flying AI
-// of PCITY/JCITY, debris particles and drivers bailing out of wrecks.
+// Pedestrians (ped_think 0x1b3ec and the ped spawners, §5) are in peds.cpp.
+//
+// Not ported yet (each place carries a TODO): street hazards and turrets
+// (their map tags hold a pool slot through TagStub so that slot pressure on
+// traffic stays like the original), the periodic flyer, weapons
+// (fire_front/fire_rear, attack bursts, hits, the peds' shots and molotovs),
+// the flying AI of PCITY/JCITY, debris particles, windscreen splats and the
+// mission peds.
 
 #include <array>
 #include <cstdint>
@@ -45,6 +48,12 @@ enum class Think : uint8_t {
     TagInit,     // a map-tag init function (0x85d64[tag].fn); replaces itself
     Vehicle,     // enemy_vehicle_think 0x17aa0
     TagStub,     // PLACEHOLDER for map-tag objects that are not ported yet
+    Ped,         // ped_think 0x1b3ec
+    PedStander,  // 0x1e430: ambient (and tag 43) init of a type-4 stander, then Ped
+    PedPavement, // 0x1e1a8: ambient init of a type-7 pavement walker, then Ped
+    PedWalker,   // 0x1e020: ambient (and tags 42/45) init of a type-8 walker, then Ped
+    DropperGen,  // 0x1d1bc: tag 40, drops type-6 peds from a height
+    JumperGen,   // 0x1d318: tag 37, launches type-6 peds when the cab is near
 };
 
 // One 0x7c-byte record (§1.3, §3.11, §4.11, §7).
@@ -96,6 +105,27 @@ struct GameObject {
     int mission = 0;            // +0x70 0 normal, 1 mission target, 2 mission roamer
     int goal_mode = 0;          // +0x72
     int goal_x = 0, goal_y = 0; // +0x74 / +0x78
+
+    // Pedestrian words (class 4, §5.16). Where a ped word has a vehicle
+    // counterpart of similar meaning the field above is shared: +0x20 frame
+    // (corpse twitch toggle), +0x2e last_block, +0x32 cooldown (reaction
+    // cooldown, corpse lifetime, collapse timer), +0x34 variant (pose, wait,
+    // vz, sequence step), +0x3a fall (sink speed), +0x4a lane_dir (heading at
+    // the start of the last frame), +0x4e target_speed (cruise speed), +0x50
+    // turn_sign (steering rate), +0x54 target_heading (desired heading),
+    // +0x66 tint (-1 = none). The rest are kept apart; a record is zeroed
+    // when it is (re)initialised, so a slot never mixes the two sets.
+    int walk_timer = 0;   // +0x21 s8 walk-phase timer
+    int walk_phase = 0;   // +0x2a walk phase 0..3
+    int pause = 0;        // +0x2c pause timer (type 8 states 4..6, type 12 fuse); type 7: heading saved while crossing
+    int cross_line = 0;   // +0x30 type 7 crossing target line
+    int step = 0;         // +0x36 animation step; type 6 vz; type 10 wave toggle (low byte)
+    int wait = 0;         // +0x38 type 10 wave timer; type 9 trigger delay
+    int seq_timer = 0;    // +0x40 sequence step timer (types 3, 6)
+    int block_lock = 0;   // +0x56 type 7 "same block" lock
+    int undo_timer = 0;   // +0x58 diagonal-turn undo timer
+    int pending_turn = 0; // +0x5a pending diagonal turn, degrees
+    int special = 0;      // +0x5c mission flag: always dragged under, dies by collapse
 };
 
 // A radar blip (hud_draw_radar 0x2ebec): view-space position and sprite.
@@ -108,6 +138,36 @@ struct RadarBlip {
 // xform_points_to_view 0x30cc8 for one point about a centre, rotated by a view
 // heading (1/16 degree): x lateral (+ right), z depth (+ ahead), s16.
 ViewPoint view_xform(int view_heading16, int cx, int cy, int px, int py);
+
+// actor_rel_to_cab 0x214c4: where an actor is relative to the cab's view.
+struct CabRelation {
+    int side = -1;     // 0x93826: 0 ahead, 1 behind (within 10*32 laterally, 64*32 in depth), -1 neither
+    int lat = 0;       // 0x93878: |view x| / 32
+    int dep = 0;       // 0x9387a: |view z| / 32
+    int dir = 0;       // 0x93834: quantised headings 0 same, 1 opposite, 2 crossing
+};
+
+// The fare globals the waiting fare ped (type 10) reads and writes
+// (notes/fares_missions_spec.md §1.1). The fare system owns them; until it
+// is ported the defaults keep fares on and nobody aboard.
+struct FareLink {
+    bool enabled = true;            // word 0x938dc != 0 (set at level start)
+    bool passenger_aboard = false;  // word 0x88c4c
+    // Written by the ped:
+    int hailed_slot = -1;           // the frame a fare was hailed (state 2 -> 3); the fare logic takes it
+    int fare_limit = 0;             // word 0x93500 = rand8()%10 + 30, set with the hail
+    bool pickup_ping = false;       // word 0x937ae (HUD "PICK UP")
+    int target_x = 0, target_y = 0; // 0x93490 / 0x9348c: the waiting fare
+    bool ready_to_board = false;    // word 0x938da: the cab is stopped in the fare's cell
+    int board_slot = -1;            // word 0x938ca - 1
+};
+
+// What player_hit_ped 0x1dcd4 asks of the cab.
+struct PedHitResult {
+    bool hit = false;        // the ped reacted (the cab bumps and its derived speed word halves)
+    bool knockback = false;  // the hover boss (type 11) pushes the cab instead (player_hit_knockback 0x142c8)
+    int splats = 0;          // windscreen_splat_spawn(1, -1, 0) calls
+};
 
 class ObjectSystem {
 public:
@@ -148,6 +208,13 @@ public:
 
     std::vector<RadarBlip> radar_blips(const CabState& cab) const;
     int count_vehicles() const;  // street slots holding a live vehicle think
+    int count_peds() const;      // street slots holding a live ped think
+
+    // player_hit_ped 0x1dcd4 (class 4 in player_collide_objects).
+    PedHitResult player_hit_ped(int slot, const CabState& cab);
+
+    FareLink& fares() { return fares_; }
+    const FareLink& fares() const { return fares_; }
 
     const Level& level() const { return level_; }
     const EnemyTables& enemy() const { return enemy_; }
@@ -168,6 +235,7 @@ private:
     void clear_motion_fields(GameObject& o);
     void spawn_init(int slot, int group, int variant, int state);
     void release(int slot);  // obj_despawn_release_cell 0x19e58
+    int street_pool_alloc(int first, int last);  // 0x254e0: a free slot or -1
     void lookup_cell(int x, int y);  // map_lookup_cell: cur_block_, cur_road_
     int block_at(int x, int y) const;
     int cell_index(int x, int y) const;  // -1 off the map
@@ -191,6 +259,7 @@ private:
     void vehicle_think(int slot, const CabState& cab);
     void special_lane_blocks(int block, bool& kc, bool& c0) const;
     void rel_to_cab(const GameObject& o);
+    CabRelation cab_relation(const GameObject& o, const CabState& cab) const;
     const GroupRecord& group_of(const GameObject& o) const;
     void attack_mode_update(GameObject& o);
     void attack_assign(GameObject& o);
@@ -258,6 +327,61 @@ private:
     int fps_div(int i) const;
     int fps_mul(int i) const;
 
+    // --- pedestrians (peds.cpp) ---
+    struct PedCtx {  // ped_think's working globals (§5.2)
+        int slot = 0;
+        const CabState* cab = nullptr;
+        int xmod = 0, ymod = 0;      // x % 512, y % 512 (0x93858 / 0x93856)
+        int block = 0, road = 0;     // map_lookup_actor_cell: cur_block_id / cur_road_type
+        int rec_heading = 0;         // +0x52 as loaded (what drawing from the record sees)
+        int start_heading = 0;       // 0x93876, written to +0x4a at the end
+        int p_lo = 96, p_hi = 416;   // pavement lines 0x9383e / 0x93828
+        int k_lo = 112, k_hi = 400;  // kerbs 0x93832 / 0x9384e
+        int ground = 0;              // get_ground_height 0x8e794
+        CabRelation rel;
+    };
+    void spawn_ambient_peds(const CabState& cab);
+    void ped_init(int slot, int type);
+    void ped_spawn_stander(int slot);
+    void ped_spawn_pavement_walker(int slot);
+    void ped_spawn_walker(int slot);
+    void ped_place_on_pavement(int slot);
+    bool run_ped_tag_init(int slot);
+    void ped_think(int slot, const CabState& cab);
+    void dropper_gen_think(int slot, const CabState& cab);
+    void jumper_gen_think(int slot, const CabState& cab);
+    void driver_bails(const GameObject& vehicle);
+    void ped_hit_by_vehicle(GameObject& vehicle, GameObject& ped);
+    bool ped_should_despawn(const GameObject& o, const CabState& cab) const;
+    void ped_pavement_bounds();
+    void ped_check_death(GameObject& o);
+    void ped_scream(const GameObject& o);
+    void ped_undo_turn(GameObject& o);
+    void ped_kerb_check(GameObject& o);
+    bool ped_in_view(const GameObject& o) const;
+    void ped_turn_toward(GameObject& o);
+    void ped_set_goal(GameObject& o, int mode);
+    void ped_walker(GameObject& o);
+    void ped_road_walk(GameObject& o);
+    void ped_wander_turn(GameObject& o);
+    void ped_dodge(GameObject& o);
+    void ped_throw_seq(GameObject& o);
+    void ped_pavement_walker(GameObject& o);
+    void ped_maybe_cross(GameObject& o);
+    void ped_cross_target(GameObject& o);
+    bool ped_arrived(const GameObject& o) const;
+    void ped_manhole(GameObject& o);
+    void ped_gunman(GameObject& o);
+    void ped_faller(GameObject& o);
+    void ped_lurker(GameObject& o);
+    void ped_fare(GameObject& o);
+    void ped_corpse(GameObject& o);
+    void ped_dying(GameObject& o);
+    void ped_become_corpse(GameObject& o, int z);
+    void ped_mission_count(GameObject& o);
+    void ped_draw(const GameObject& o, PedTable t, int index, bool mirror = false, int z_add = 0);
+    void ped_draw_walk(GameObject& o, PedTable t, int heading, int reload);
+
     const Level& level_;
     const EnemyTables& enemy_;
     const ActorArt& art_;
@@ -289,7 +413,13 @@ private:
     int fire_ctr_a_ = 0, fire_ctr_b_ = 0;  // words 0x93932 / 0x93936
     int frame_count_ = 0;     // drives clock_seconds 0x937cc (18 ticks of 19 Hz = 36 frames)
 
+    PedCtx pctx_;
+    FareLink fares_;
+    const CabState* spawn_cab_ = nullptr;  // the cab during run_street_pool (for the init thinks)
+    int draw_owner_ = -1;                  // the slot whose think is queueing billboards
+
     std::vector<RenderActor> draw_list_;
+    std::vector<int> draw_slot_;  // the slot that queued each draw-list entry (draw_for_viewer)
     std::vector<int> sounds_;
 };
 

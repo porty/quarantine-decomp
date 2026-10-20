@@ -38,7 +38,20 @@ constexpr std::array<const char*, ArtSetCount> kArtFiles = {
     "explo.spr",
     "shad8dk.spr",
     "blammog.spr",
+    nullptr,  // the pedestrian sets depend on the zone (kPedFiles)
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
 };
+
+// Per-zone pedestrian lists 0x8689c (zones 0, 1, 5), 0x868c4 (2, 4), 0x868f4 (3).
+constexpr const char* kPedFiles[3][5] = {
+    {"pedh1.spr", "pedh2.spr", "pedh3.spr", "pedh4.spr", nullptr},
+    {"pedk1.spr", "pedk2.spr", "pedk3.spr", "pedh4.spr", "hovrset.spr"},
+    {"pedl1.spr", "pedl2.spr", "pedl3.spr", "pedh4.spr", "slumlord.spr"},
+};
+constexpr int kZonePedList[6] = {0, 0, 1, 2, 1, 0};  // 0x86924[zone]
 
 // vehicle_sprite_lists 0x86848: the sets each vehicle type loads.
 const std::array<std::vector<ArtSet>, 21> kTypeSets = {{
@@ -436,6 +449,198 @@ const PartList kFireParts[2][8] = {{
     {1, {{ArtFire, 13, 0, 0}}},
 }};
 
+// Pedestrian part tables, transcribed from the executable's data (tools: the
+// pointer tables of notes/actors_spec.md §5.7).
+// type 8 walk (ped_draw_walk 0x1c0dc) (0x85778)
+const PartList kPedWalk8[16] = {
+    {1, {{ArtPed1, 0, 0, 0}}},
+    {1, {{ArtPed1, 1, 2, -1}}},
+    {1, {{ArtPed1, 2, 2, -2}}},
+    {1, {{ArtPed1, 3, 2, -1}}},
+    {1, {{ArtPed1, 4, 3, -1}}},
+    {1, {{ArtPed1, 5, 0, -1}}},
+    {1, {{ArtPed1, 6, 1, -2}}},
+    {1, {{ArtPed1, 7, 1, -2}}},
+    {1, {{ArtPed1, 8, -3, -3}}},
+    {1, {{ArtPed1, 9, -1, -4}}},
+    {1, {{ArtPed1, 10, 1, -3}}},
+    {1, {{ArtPed1, 11, 2, -3}}},
+    {1, {{ArtPed1, 12, 5, -3}}},
+    {1, {{ArtPed1, 13, 2, -3}}},
+    {1, {{ArtPed1, 14, 2, -3}}},
+    {1, {{ArtPed1, 15, 1, -3}}},
+};
+
+// type 7 walk (0x857b8)
+const PartList kPedWalk7[16] = {
+    {1, {{ArtPed2, 16, 1, -1}}},
+    {1, {{ArtPed2, 17, 1, -2}}},
+    {1, {{ArtPed2, 18, 1, -3}}},
+    {1, {{ArtPed2, 19, 1, -3}}},
+    {1, {{ArtPed2, 20, -1, -2}}},
+    {1, {{ArtPed2, 21, 0, -2}}},
+    {1, {{ArtPed2, 22, 0, -3}}},
+    {1, {{ArtPed2, 23, -1, -4}}},
+    {1, {{ArtPed2, 24, -2, -4}}},
+    {1, {{ArtPed2, 25, -2, -4}}},
+    {1, {{ArtPed2, 26, -1, -4}}},
+    {1, {{ArtPed2, 27, 0, -4}}},
+    {1, {{ArtPed2, 28, 3, -3}}},
+    {1, {{ArtPed2, 29, 3, -3}}},
+    {1, {{ArtPed2, 30, 4, -4}}},
+    {1, {{ArtPed3, 0, 2, -4}}},
+};
+
+// type 4 poses; type 8 state 5 (0x85678)
+const PartList kPedPoses[10] = {
+    {1, {{ArtPed1, 31, 1, -3}}},
+    {1, {{ArtPed1, 32, 3, -3}}},
+    {1, {{ArtPed2, 0, 0, -4}}},
+    {1, {{ArtPed2, 3, 1, -6}}},
+    {1, {{ArtPed2, 8, 1, -4}}},
+    {1, {{ArtPed2, 9, 1, -3}}},
+    {1, {{ArtPed2, 12, 1, -5}}},
+    {1, {{ArtPed2, 13, 1, -5}}},
+    {1, {{ArtPed3, 5, 2, -3}}},
+    {1, {{ArtPed3, 8, -3, -2}}},
+};
+
+// type 8 state 4, type 12 (0x85728)
+const PartList kPedPause[1] = {
+    {1, {{ArtPed1, 30, 1, 1}}},
+};
+
+// type 10 fare [look + wave] (0x85638)
+const PartList kPedFare[16] = {
+    {1, {{ArtPed1, 25, -2, -9}}},
+    {1, {{ArtPed1, 26, 1, -8}}},
+    {1, {{ArtPed2, 1, 0, -7}}},
+    {1, {{ArtPed2, 2, 1, -6}}},
+    {1, {{ArtPed2, 4, 0, -9}}},
+    {1, {{ArtPed2, 5, -1, -8}}},
+    {1, {{ArtPed2, 10, 1, -5}}},
+    {1, {{ArtPed2, 11, 3, -6}}},
+    {1, {{ArtPed2, 14, 2, -9}}},
+    {1, {{ArtPed2, 15, 3, -6}}},
+    {1, {{ArtPed3, 1, 3, -5}}},
+    {1, {{ArtPed3, 2, 3, -9}}},
+    {1, {{ArtPed3, 3, 0, -6}}},
+    {1, {{ArtPed3, 4, 1, -9}}},
+    {1, {{ArtPed3, 10, -3, -6}}},
+    {1, {{ArtPed3, 11, -1, -6}}},
+};
+
+// type 3 (frame 7 with its muzzle flash, 0x1ca64) (0x856b8)
+const PartList kPedManhole[8] = {
+    {1, {{ArtPed3, 17, -1, 24}}},
+    {1, {{ArtPed3, 18, -1, 17}}},
+    {1, {{ArtPed3, 19, 0, 10}}},
+    {1, {{ArtPed3, 20, 1, 9}}},
+    {1, {{ArtPed3, 21, -2, 10}}},
+    {1, {{ArtPed3, 22, -3, 5}}},
+    {1, {{ArtPed3, 23, -4, 4}}},
+    {2, {{ArtPed3, 20, 1, 9}, {ArtPed3, 31, -2, 3}}},
+};
+
+// type 5 / type 8 state 2 (frame 1 with its muzzle flash, 0x1d514) (0x856e4)
+const PartList kPedGunman[3] = {
+    {1, {{ArtPed1, 16, 1, -3}}},
+    {2, {{ArtPed1, 16, 1, -3}, {ArtPed3, 29, 1, -17}}},
+    {1, {{ArtPed1, 17, 0, -3}}},
+};
+
+// type 9 / ped_throw_seq 0x1f040 (0x8573c)
+const PartList kPedThrower[3] = {
+    {1, {{ArtPed1, 31, 1, -3}}},
+    {1, {{ArtPed1, 27, 3, 0}}},
+    {1, {{ArtPed1, 28, 5, -9}}},
+};
+
+// type 6 (0x85768)
+const PartList kPedFaller[4] = {
+    {1, {{ArtPed1, 22, 0, -7}}},
+    {1, {{ArtPed1, 23, 1, -3}}},
+    {1, {{ArtPed1, 24, 1, 13}}},
+    {1, {{ArtPed1, 29, 2, 1}}},
+};
+
+// flying body (states 5/7/9, type 14) (0x856a4)
+const PartList kPedFlying[2] = {
+    {1, {{ArtPed3, 6, 0, -7}}},
+    {1, {{ArtPed3, 7, -1, -4}}},
+};
+
+// corpse, still (0x856ac)
+const PartList kPedCorpse[1] = {
+    {1, {{ArtPed3, 28, 0, 25}}},
+};
+
+// corpse, twitching (0x856b0)
+const PartList kPedCorpseTwitch[2] = {
+    {1, {{ArtPed3, 26, 0, 21}}},
+    {1, {{ArtPed3, 27, 0, 22}}},
+};
+
+// thrown, spinning (state 3) (0x8572c)
+const PartList kPedThrown[4] = {
+    {1, {{ArtPed1, 18, 2, -3}}},
+    {1, {{ArtPed1, 19, 1, 5}}},
+    {1, {{ArtPed1, 20, 0, 9}}},
+    {1, {{ArtPed1, 21, 2, 11}}},
+};
+
+// knocked over (state 8) (0x85748)
+const PartList kPedKnockedOver[6] = {
+    {1, {{ArtPed1, 18, 2, -3}}},
+    {1, {{ArtPed1, 19, 1, 5}}},
+    {1, {{ArtPed1, 20, 0, 9}}},
+    {1, {{ArtPed1, 21, 2, 11}}},
+    {1, {{ArtPed2, 1, 0, -7}}},
+    {1, {{ArtPed2, 25, -2, -4}}},
+};
+
+// death twitch (state 4) (0x85760)
+const PartList kPedDeathTwitch[2] = {
+    {1, {{ArtPed3, 24, -2, -1}}},
+    {1, {{ArtPed3, 25, -3, -1}}},
+};
+
+// run under (state 2) (0x85714)
+const PartList kPedRunUnder[5] = {
+    {1, {{ArtPed3, 12, -1, -11}}},
+    {1, {{ArtPed3, 13, 1, -17}}},
+    {1, {{ArtPed3, 14, 0, -8}}},
+    {1, {{ArtPed3, 15, -3, 8}}},
+    {1, {{ArtPed3, 16, -3, 20}}},
+};
+
+// collapse (state 6, PEDH4) (0x856f0)
+const PartList kPedCollapse[9] = {
+    {1, {{ArtPed4, 0, -7, -5}}},
+    {1, {{ArtPed4, 1, -8, -4}}},
+    {1, {{ArtPed4, 2, -8, -3}}},
+    {1, {{ArtPed4, 3, -8, 1}}},
+    {1, {{ArtPed4, 4, -9, 4}}},
+    {1, {{ArtPed4, 5, -9, 9}}},
+    {1, {{ArtPed4, 6, -10, 14}}},
+    {1, {{ArtPed4, 7, -9, 19}}},
+    {1, {{ArtPed4, 8, -5, 25}}},
+};
+
+// type 13 (0x856d8)
+const PartList kPedGetUp[3] = {
+    {1, {{ArtPed3, 18, -1, 17}}},
+    {1, {{ArtPed3, 19, 0, 10}}},
+    {1, {{ArtPed1, 24, 1, 13}}},
+};
+
+// type 11 (HOVRSET / SLUMLORD) (0x841a8)
+const PartList kPedBoss[3] = {
+    {1, {{ArtPedSpecial, 0, 0, 0}}},
+    {1, {{ArtPedSpecial, 1, 0, 0}}},
+    {1, {{ArtPedSpecial, 2, 0, 0}}},
+};
+
 const std::array<std::span<const PartList>, 21> kTypeParts = {
     kParts0, kParts1, kParts2, kParts3, kParts4, kParts5, kParts6, kParts7, kParts8, kParts9, kParts10,
     kParts11, kParts12, kParts13, kParts14, kParts15, kParts16, kParts17, kParts18, kParts19, kParts20,
@@ -450,6 +655,31 @@ std::span<const PartList> vehicle_part_table(int type) {
 
 const PartList& turret_parts(int view) { return kTurretParts[static_cast<size_t>(view < 0 ? 0 : view > 8 ? 8 : view)]; }
 
+std::span<const PartList> ped_part_table(PedTable t) {
+    switch (t) {
+        case PedTable::Walk8: return kPedWalk8;
+        case PedTable::Walk7: return kPedWalk7;
+        case PedTable::Poses: return kPedPoses;
+        case PedTable::Pause: return kPedPause;
+        case PedTable::Fare: return kPedFare;
+        case PedTable::Manhole: return kPedManhole;
+        case PedTable::Gunman: return kPedGunman;
+        case PedTable::Thrower: return kPedThrower;
+        case PedTable::Faller: return kPedFaller;
+        case PedTable::Flying: return kPedFlying;
+        case PedTable::Corpse: return kPedCorpse;
+        case PedTable::CorpseTwitch: return kPedCorpseTwitch;
+        case PedTable::Thrown: return kPedThrown;
+        case PedTable::KnockedOver: return kPedKnockedOver;
+        case PedTable::DeathTwitch: return kPedDeathTwitch;
+        case PedTable::RunUnder: return kPedRunUnder;
+        case PedTable::Collapse: return kPedCollapse;
+        case PedTable::GetUp: return kPedGetUp;
+        case PedTable::Boss: return kPedBoss;
+    }
+    return {};
+}
+
 const PartList& fire_parts(int list, int f) {
     return kFireParts[static_cast<size_t>(list & 1)][static_cast<size_t>(f < 0 ? 0 : f > 7 ? 7 : f)];
 }
@@ -458,7 +688,7 @@ ActorArt::ActorArt(const GameData& data, const EnemyTables& enemy, int city) {
     auto load = [&](ArtSet s) {
         if (!banks_[s].frames.empty()) return;  // the original loads a shared type twice; same result
         const char* name = kArtFiles[s];
-        if (data.exists(name)) banks_[s] = decode_spr(data.read(name), PixelOrder::Linear);
+        if (name && data.exists(name)) banks_[s] = decode_spr(data.read(name), PixelOrder::Linear);
     };
     if (city >= 0 && city < kEnemyLevels) {
         for (int g = 0; g < kEnemyGroups; ++g) {
@@ -468,6 +698,13 @@ ActorArt::ActorArt(const GameData& data, const EnemyTables& enemy, int city) {
         }
     }
     for (ArtSet s : {ArtEffects, ArtFire, ArtExplo, ArtShadow, ArtBlammog}) load(s);
+    if (city >= 0 && city < 6) {  // level_load_actors: the zone's pedestrian list
+        const auto& files = kPedFiles[static_cast<size_t>(kZonePedList[city])];
+        for (size_t i = 0; i < 5; ++i) {
+            if (files[i] && data.exists(files[i]))
+                banks_[ArtPed1 + i] = decode_spr(data.read(files[i]), PixelOrder::Linear);
+        }
+    }
 }
 
 }  // namespace q
