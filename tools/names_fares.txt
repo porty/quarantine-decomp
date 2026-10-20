@@ -1,0 +1,92 @@
+# Fares / missions / overview map names (notes/fares_missions_spec.md)
+# functions
+1e62c fare_ped_spawn             # map tags 60..63 spawner: ped behaviour 10, sub-state 2 (only if word 0x938dc != 0)
+1f918 fare_ped_hail              # behaviour 10 / sub-state 2: cab enters spot cell -> start fare timer, pick selector
+1fa7c fare_ped_wait_board        # behaviour 10 / sub-state 3: PICK UP ping; same cell and |speed|<10 -> 0x938da=1
+45418 fare_ped_think_unused      # unreferenced older fare-ped think
+453e4 fare_ped_ready_unused      # only referenced by 0x45418
+4ab7a sound_taxi_hail            # rand8%4: taxi1..3 (0x18..0x1a) or taxi8 (0x2a)
+51538 map_input                  # arrows (browse) and Y/N/Space/Esc (offer)
+51710 target_vec_from_map_dest   # compass vector to [0x932cc]/[0x932d0]
+517d4 map_select_icon_dir        # nearest BAY icon in the arrow's 90-degree sector
+519e1 dev_write_bay_dat          # unused dev tool: writes bay%d.dat
+51a70 map_load_draw_bay_icons    # loads bay<zone>.dat into [0x9331c], draws REPAIR/EXIT/WEAPON icons
+51b60 dev_scan_bay_blocks        # unused dev tool: finds bay blocks in the map
+51d38 map_draw_frame             # player arrow, cursor, panel, scroll, vretrace, destination marker
+523ac map_draw_panel             # bottom 320x40 panel: cash, dialogue, DIST/FARE/TIME, place names
+4f640 load_bay_dat               # bay%d.dat -> 40-byte icon records, returns count
+4f6a8 vga640_save_rect           # copy w x h pixels from planar 640-wide VRAM to buffer
+4f83c vga640_restore_rect        # restore to the saved address
+4f8dc vga640_restore_rect_at     # restore buffer at (x,y)
+4f734 vga640_grab_rect           # grab rect into linear buffer (porthole portrait)
+4fc48 map_scroll_to              # browse: 1 px/frame follow; pickup: centre at once
+3d500 map_draw_string            # MAPICONS font, page*59 + c-0x20, '#' = newline (+7 px)
+13460 mission_setup_flyboss      # state -5
+13614 hoverboy_think             # ped behaviour 11 (FLY BOSS)
+20d14 mission_setup_madmob       # state -6
+20dd4 madmob_spawner_think
+209e8 mission_setup_zombies      # state -8
+20ac8 zombie_spawner_think
+20f98 mission_setup_football     # state -10
+2106c football_spawner_think
+211dc mission_setup_zoo          # state -11
+212b0 zoo_spawner_think
+4f46c mission_setup_toilets      # state -9
+4f524 toilet_spawner_think
+4e574 toilet_think
+2fe20 gang_target_next           # T key in gang job: compass to next living gang vehicle
+466b4 rubble_list_clear          # word 0x937a8 = 0 (level start)
+466c4 bomb_success_explosions    # spawns random_explosions_think at rect corner
+4672c rubble_list_reapply        # after load: write block 0x7f into saved rectangles
+3fce0 blockanim_scity_exit_lift  # SCITY block 8: phase > 0x94 -> screen_request 4
+310dc player_place_zone_start    # cam_pos == -1: start cell per zone (table 0x88b20)
+31174 player_place_teleport      # zone_teleport start cells (table 0x88b44)
+2c0ac level_start_reset_pos
+# variables
+938d6 map_dialog_state           # 0 none,1 (dead),2 offer,3 arrived on time,4 riding (M),6 arrived late,9 (dead)
+938cc map_answer                 # 0 pending, 7 yes, 8 no, -1 done
+938ce fare_distance              # cells, trunc(sqrt)
+938da fare_ready_to_board        # set by fare_ped_wait_board, consumed by game_key_commands
+938ca fare_ped_slot1             # slot+1 of the boarding fare ped
+93508 fare_selector              # >0 FARE.ENC record (1..80); <0 = -k FARE<lvl>.ENC
+938ec fare_mission_k             # progression_next_mission result (0 = regular fare)
+938e2 missions_completed         # stat only
+938dc missil_time_field          # 60 normal, 10 = final mission, 0 = fares disabled
+9390a mission_state
+9390c mission_count              # enemies/targets left, or spawn index during setup
+9390e mission_type               # code char 0 (0 = regular fare)
+93912 mission_target_obj         # actor slot of HIT CAR / FLY BOSS, -1 none
+938fa mission_clock_min
+938f4 mission_clock_sec
+938d0 mission_clock_last_sec
+931b8 drop_result                # 1 timeout, 2 inside rect, 4 outside rect
+931bc drop_cell_x                # -1 = nothing dropped yet
+931be drop_cell_y
+8e9c8 package_tossed
+934f8 fare_dest_cell_ptr         # pointer into the map (arrival test)
+9350c fare_dest_gx               # global world x (includes district offset*256)
+93510 fare_dest_gy
+932cc map_dest_gx                # destination for compass kinds 1/3/4 (and copy of fare dest)
+932d0 map_dest_gy
+93490 target_x                   # local world x of compass target
+9348c target_y
+937ac fares_until_mission
+938d8 mission_progress           # bits 0-6 next mission m, bit 7 use B text
+88c4c passenger_aboard
+88c4e fare_rate_per_cell         # GAME.ENC words 173..177 per zone
+937a0 fare_time_pct              # GAME.ENC words 178..182 per zone
+864e0 passenger_sprite_idx       # MONI/PACK/TOSS index, 2/12 = bombs
+8c726 bay_icon_count
+a9c58 map_selected_icon
+a9c94 map_pickup_mode            # 0 = M key browse, 1 = pickup/drop-off
+a9c8e map_panel_redraw           # 1 full, 2 selection, 3 cash only
+a9c54 typewriter_ptr
+a9be0 fare_strings               # 6 char* (offer, declined, accepted, riding, on time, late)
+a9c28 fare_scan_record
+8ed50 rubble_list                # 30 x {x1,y1,w,h} s16
+937a8 rubble_count
+9313e scity_from_zone            # byte
+8e742 baylink_fail_count
+8e744 baylink_state
+8e740 baylink_timer
+8e710 text_input_buf             # 40 chars
