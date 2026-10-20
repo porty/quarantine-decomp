@@ -18,6 +18,7 @@ Game files: `extracted/Q/` (main exe `SKIPIT.EXE`, Watcom C/C++32 + DOS/4GW LE),
 - `le_extract.py SKIPIT.EXE out/le` — LE loader: objects + fixups → `out/le/obj{1,2,3}.bin` (code @0x10000, 16-bit joystick @0x70000, data @0x80000)
 - `objdump -D -b binary -m i386 --adjust-vma=0x10000 out/le/obj1.bin > out/obj1.asm`, then `tools/reannotate.sh` → `out/obj1_annot.asm` (labels from all `tools/names_*.txt`, string comments)
 - `core_funcs.py` — capstone function DB: `build`, `dis`, `info`, `tree`, `xref`, `dd`
+- `ghidra/run_ghidra.sh` — headless Ghidra (Java 21, Ghidra in `~/tools/ghidra_*`): imports `out/le/image.bin`, seeds functions, names and a Watcom `__watcall` calling convention, and decompiles every game function to `out/ghidra/<addr>_<name>.c` (project in `out/ghidra_proj`, open it in the Ghidra GUI to browse)
 - `img2png.py`, `kpg2png.py`, `fli2media.py`, `qimg.py` — images/animations
 - `spr2png.py` — all sprites to contact sheets
 - `map2png.py`, `qmap.py` — cities to PNG/JSON
