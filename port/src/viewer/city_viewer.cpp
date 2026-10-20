@@ -116,9 +116,10 @@ void CityViewer::render(Indexed8& screen, Palette& palette) {
 
 std::string CityViewer::caption() const {
     char buf[160];
-    std::snprintf(buf, sizeof buf, "%s  x %.0f y %.0f z %.0f  heading %.0f  cells %d  items %zu  cars %d",
+    std::snprintf(buf, sizeof buf, "%s  x %.0f y %.0f z %.0f  heading %.0f  cells %d  items %zu  cars %d  peds %d",
                   city_name(level_->city), camera_.x, camera_.y, camera_.z, camera_.heading,
-                  renderer_->cells_drawn(), renderer_->items_drawn(), objects_->count_vehicles());
+                  renderer_->cells_drawn(), renderer_->items_drawn(), objects_->count_vehicles(),
+                  objects_->count_peds());
     return buf;
 }
 

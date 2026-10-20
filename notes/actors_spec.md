@@ -3169,6 +3169,15 @@ Key: V = vehicle (class 3, §3-4), P = pedestrian (class 4, §5), S = street obj
 - **engine.md "AI".** `enemy_vehicle_think` is at 0x17aa0, and `enemy_spawn_init` (which installs it) is at 0x1759c. Traffic and enemies are the same think.
 - **text_audio.md (ENEMY.ENC).** The group words are `{hp, speed, accel, decel, front weapon, rear weapon, unused, unused}`. Vehicle-type f0 is the collision half-size, f4 the half-height and f3 the draw size.
 - **names_core `ped_init` comment ("hp 10").** `ped_init` sets hp (+0x46) = 1. The 10 is the collision half-size +0x3e and half-height +0x42. `player_hit_ped` never touches hp: it switches the ped to type 2 with a death state directly (§5.10).
+- **§5 corrections found while porting the peds** (checked in the disassembly / data):
+  - §5.7 two-part entries: the second part is the next record in memory, which is a **muzzle flash**: 0x856e4[1] (0x855c0) → P1:16 + P3:29(1,−17); 0x856b8[7] (0x855d8) → P3:20 + P3:31(−2,3). Not P1:17 / P3:21.
+  - §5.10 `ped_scream`: `sound_play2` ignores its second argument; there is no distance attenuation (weapons_spec §5).
+  - §5.10 states 3 and 9: the wall sweep's vector is the record position minus the record position (the record is read twice), i.e. (0, 0). It only reports a wall the body lies exactly on.
+  - §5.13 type 8 state 2: when the gunman sequence ends (state 1) the walker returns without drawing the walk; the gunman frame [1] is the only billboard.
+  - §5.13 `ped_dodge` also stores the turn in +0x5a (like `ped_wander_turn`), so the kerb check / undo timer straighten it.
+  - §5.15 type 13 sequence 0x85980 is `[0,0,0,0,1,1,1,2,2,2]`, end 99.
+  - §5.2 the ledge rule also applies to type 2: a body thrown more than 30 units above the ground (state 7) becomes type 14 and screams again.
+  - §5.8 the fare spawner 0x1e62c calls `ped_place_on_pavement` without a map lookup, so it uses the cur_road_type left by the previous lookup (usually another actor's cell).
 - **names_core `view_heading` 0x9387a.** That label is the dword whose **high** word 0x9387c is the view heading. The low word 0x9387a is a scratch value (|depth|/32 of the current actor, §4.2).
 
 ### 8.2 Name cross-reference

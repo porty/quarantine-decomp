@@ -121,9 +121,10 @@ void DriveScene::leave() {
 std::string DriveScene::caption() const {
     char buf[200];
     Camera c = player_->camera();
-    std::snprintf(buf, sizeof buf, "%s  speed %d  steer %d  hull %d  nitro %d  x %.0f y %.0f z %.0f  cars %d  %s",
+    std::snprintf(buf, sizeof buf, "%s  speed %d  steer %d  hull %d  nitro %d  x %.0f y %.0f z %.0f  cars %d  peds %d  %s",
                   city_name(level_->city), player_->speed(), player_->steer(), player_->hull(),
-                  player_->nitro_count(), c.x, c.y, c.z, objects_->count_vehicles(), status_.c_str());
+                  player_->nitro_count(), c.x, c.y, c.z, objects_->count_vehicles(), objects_->count_peds(),
+                  status_.c_str());
     return buf;
 }
 
