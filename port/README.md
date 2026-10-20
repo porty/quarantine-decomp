@@ -37,7 +37,11 @@ Options:
   heights, gravity, lifts, water and bay doors are in. The view is through the cockpit (CAB.IMG) with
   the split-screen HUD panel (notes/cockpit_hud_spec.md): steering wheel, nitro, money and fare timer,
   weapon icon and ammo, armour, hull %, heading strip, radar, target panel; F1/F3 show the side windows.
-  Traffic, pedestrians, weapons, fares and missions are not in yet, so those gauges show start values.
+  Road traffic runs on the original's object system (notes/actors_spec.md): the 50-slot table and 20-slot
+  street pool, the per-frame spawner and map-tag spawners, up to 10 ambient cars from ENEMY.ENC driving the
+  COLLDAT road network with lanes and junction turns, wrecks/parked/flying tag vehicles, 16-view sprites,
+  collisions with the cab (momentum exchange, knockback, spin, damage) and radar blips.
+  Pedestrians, weapons, street hazards, fares and missions are not in yet, so those gauges show start values.
   Sound: the 44 effects of the original (37 shipped) through a software mixer; the engine loop's pitch
   follows speed as in the original, and wall impacts and nitro play their effects.
 - **F5: asset viewer.** ←/→ steps through assets (IMG, ZZZ and the FLI animations, which play), ↑/↓ pages sprite frames, Tab switches images/sprites.
@@ -53,7 +57,7 @@ Options:
 | `src/core/` | `Indexed8` framebuffer and blit, VGA `Palette` (stores 6-bit values like the game) |
 | `src/assets/` | `GameData` (case-insensitive file access), `ByteReader`, decoders: `img` (GIF/IMAGEX LZW), `lzss` (+ ZZZ), `spr`, `city` (MAP, BLK, COLLDAT, per-level DAT) |
 | `src/world/` | `Level` (one city's data), `BspBuilder` (MAKEBSP port), `Renderer`, fog `colormap`, fixed-point trig, `collision` (floor/roof heights, wall sweep) |
-| `src/game/` | Gameplay: `Player` (cab physics, collisions, height), `Cockpit` (CAB.IMG composite, HUD gauges, side windows) |
+| `src/game/` | Gameplay: `Player` (cab physics, collisions, height), `ObjectSystem` (slots, street pool, spawner), vehicle AI, `ActorArt` (vehicle sprites), `Cockpit` (CAB.IMG composite, HUD gauges, side windows) |
 | `src/viewer/` | Scenes: `AssetViewer`, `CityViewer`, `DriveScene`. Independent of SDL. |
 | `src/audio/` | VOC samples, software `Mixer`, `SoundBank` (the game's effect table, engine loop) |
 | `src/platform/` | SDL3 presentation (320x200 stretched to 4:3, pixel-art scaling) and audio output |
@@ -71,5 +75,6 @@ has no SDL dependency. It draws into a 320x200 `Indexed8` and a `Palette`.
    (not yet: moving geometry, the cockpit view mask; texture animation rate is a guess)
 3. ~~Driving: cab physics and collisions, cockpit (`CAB.IMG`) and split-screen HUD~~
    (not yet: message ticker, passenger porthole, weapon firing animations, windscreen splats)
-4. Traffic and pedestrians, then weapons and enemies, then fares and missions (`.ENC`, `MISSIL*.IMG`)
+4. ~~Object system and road traffic~~, then pedestrians, weapons and enemy attacks, street objects,
+   fares and missions (`.ENC`, `MISSIL*.IMG`), the overview map
 5. Front end: menus, bay and shop screens (`.KPG`), ~~FLI playback~~, ~~sound effects (VOC)~~, CD music
