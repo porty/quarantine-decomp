@@ -115,6 +115,7 @@ enum class Think : uint8_t {
     CityTurret,        // city_gun_turret_think 0x4d4a0 (street pool, trigger zones 0..3)
     CitygunBullet,     // citygun_bullet_think 0x4db28
     MissileGun,        // 0x4f1fc: the trigger-zone missile gun (street pool, zones 5..9)
+    MolotovThrower,    // 0x4cf98: map tag 39 (street pool, invisible)
 };
 
 // One 0x7c-byte record (§1.3, §3.11, §4.11, §7).

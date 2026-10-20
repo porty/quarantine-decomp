@@ -406,6 +406,20 @@ struct EnemyWeaponCode {
         return 3;
     }
 
+    // 0x4cf98: throws a molotov when the cab is in the same 0x600 (0x800 when
+    // fast) square of the map, at most every fps_mul[20] frames.
+    static void molotov_thrower(O& s, int slot, const CabState& cab) {
+        GameObject& o = s.obj(slot);
+        if (s.far_from_cab(o, cab, 5)) s.release(slot);  // (falls through)
+        if (f36(o)) {
+            --f36(o);
+            return;
+        }
+        const int g = s16(cab.speed) < 100 ? 0x600 : 0x800;
+        if (o.x / g == cab.x / g && o.y / g == cab.y / g) s.spawn_thrown(o, o.z, f34(o), f4c(o), 300, f4a(o));
+        f36(o) = s.fps_mul(20);
+    }
+
     // The trigger-zone gun (kinds 5..9, wallgun_spawn 0x4f3b4 / think 0x4f1fc):
     // fires enemy missiles from alternating muzzles whether or not it sees the cab.
     static void missile_gun(O& s, int slot, const CabState& cab) {
@@ -585,7 +599,7 @@ void ObjectSystem::spawn_thrown(const GameObject& e, int z, int vz, int speed, i
     f4c(o) = speed;
     f4a(o) = dir;
     o.size = size;
-    o.radius = o.half_height = 16;
+    if (size != 300) o.radius = o.half_height = 16;  // (the ped's; the rooftop copy leaves them)
     // (+0x32 and the frame are stale in the original; 0 here)
 }
 
@@ -849,6 +863,7 @@ void ObjectSystem::run_enemy_weapon(int slot, const CabState& cab) {
         case Think::CityTurret: E::turret(*this, slot, cab); break;
         case Think::CitygunBullet: E::turret_bullet(*this, slot, cab); break;
         case Think::MissileGun: E::missile_gun(*this, slot, cab); break;
+        case Think::MolotovThrower: E::molotov_thrower(*this, slot, cab); break;
         default: break;
     }
 }

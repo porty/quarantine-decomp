@@ -253,3 +253,37 @@ TEST("enemy fire: armour takes the hit first (player_take_damage)") {
     CHECK_EQ(s.player().armour(), 60);
     CHECK_EQ(s.player().hull(), 400 - 10);
 }
+
+TEST("weapons: the BANSHEE shoots a traffic vehicle on the road ahead until it is destroyed") {
+    auto data = open_data();
+    q::DriveScene s(*data, 0);
+    q::ObjectSystem& objs = s.objects();
+    q::DriveInput none;
+    int slot = -1;
+    for (int i = 0; i < 400 && slot < 0; ++i) {  // wait for ambient traffic
+        s.simulate(none, 1);
+        for (int k = 0; k < q::ObjectSystem::kPoolSize; ++k) {
+            const q::GameObject& o = objs.obj(q::ObjectSystem::kPoolFirst + k);
+            if (o.think == q::Think::Vehicle && o.state == 2 && o.hp > 0) slot = q::ObjectSystem::kPoolFirst + k;
+        }
+    }
+    CHECK(slot >= 0);
+    // Bring it onto the street ahead of the cab, driving away along +y.
+    const auto cab = s.player().cab_state();
+    q::GameObject& v = objs.obj(slot);
+    v.x = cab.x;
+    v.y = cab.y + 350;
+    v.heading = v.target_heading = v.lane_dir = 0;
+    const int hp = v.hp;
+    s.inventory().buy(s.economy(), 0, 2);  // BANSHEE: 6 damage a frame
+    q::DriveInput fire;
+    fire.fire = true;
+    bool damaged = false, destroyed = false;
+    for (int i = 0; i < 200 && !destroyed; ++i) {
+        s.simulate(fire, 1);
+        damaged = damaged || v.hp < hp;
+        destroyed = v.think != q::Think::Vehicle || v.state == 3;
+    }
+    CHECK(damaged);
+    CHECK(destroyed);
+}

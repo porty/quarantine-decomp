@@ -29,7 +29,7 @@ constexpr int kStep[4][2] = {{0, 512}, {512, 0}, {0, -512}, {-512, 0}};
 constexpr int kLaneTab[3] = {0x100, 0x170, 0x90};
 
 // Map-tag spawn table 0x85d64 (fn, variant), reduced to what the port runs.
-enum class TagKind : uint8_t { None, Wreck, ParkedArmed, Parked, Blimp, HoverFlyer, Toilet, Ped, Unported };
+enum class TagKind : uint8_t { None, Wreck, ParkedArmed, Parked, Blimp, HoverFlyer, Toilet, Ped, Molotov, Unported };
 struct TagEntry { TagKind kind; int variant; };
 TagEntry tag_entry(int tag) {
     switch (tag) {
@@ -39,6 +39,7 @@ TagEntry tag_entry(int tag) {
         case 38: return {TagKind::Blimp, 0};        // 0x49894
         case 48: return {TagKind::HoverFlyer, 0};   // 0x48cd4
         case 54: return {TagKind::Toilet, 0};       // 0x4e574
+        case 39: return {TagKind::Molotov, 0};      // 0x4d0e8: the rooftop molotov thrower
         // Peds and the two ped generators (§5.8; peds.cpp)
         case 31: case 42: return {TagKind::Ped, 0};
         case 32: case 45: return {TagKind::Ped, 1};
@@ -233,7 +234,7 @@ void ObjectSystem::run_slot(int s, const CabState& cab) {
             break;
         case Think::EnemyTracer: case Think::Fireball: case Think::EnemyMissile: case Think::DroppedMine:
         case Think::WalkingMine: case Think::PlasmaShell: case Think::ThrownObject: case Think::CityTurret:
-        case Think::CitygunBullet: case Think::MissileGun:
+        case Think::CitygunBullet: case Think::MissileGun: case Think::MolotovThrower:
             run_enemy_weapon(s, cab);
             break;
         default: run_player_weapon(s, cab); break;
@@ -442,6 +443,28 @@ void ObjectSystem::run_tag_init(int slot) {
         case TagKind::Ped:
             run_ped_tag_init(slot);  // (the fare spawner keeps this think until fares are on)
             break;
+        case TagKind::Molotov: {  // 0x4d0e8 (actors_spec §6.3): invisible, on the kerb, throws across the road
+            lookup_cell(o.x, o.y);
+            const int rt = cur_road_;
+            if (rt != 1 && (rt & 2)) { release(slot); break; }
+            o.z = -60;
+            o.variant = -8 - rand_.next() % 6;          // +0x34: the molotov's vz
+            o.speed = (rand_.next() % 4) * 4 + 28;      // +0x4c
+            o.cooldown = fps_mul(1);                    // +0x32
+            const int r = rand_.next() & 1;
+            if (rt == 1) {
+                o.y += 128;
+                if (r) { o.x += 64; o.lane_dir = 90; } else { o.x += 448; o.lane_dir = 270; }
+            } else {
+                o.x += 128;
+                if (r) { o.y += 64; o.lane_dir = 0; } else { o.y += 448; o.lane_dir = 180; }
+            }
+            o.think = Think::MolotovThrower;
+            o.state = 1;
+            o.cls = 2;
+            o.turret_target = 30;  // +0x36
+            break;
+        }
         case TagKind::Toilet:  // 0x4e574: frees itself outside PCITY
             if (city_ != 2) { release(slot); break; }
             [[fallthrough]];
