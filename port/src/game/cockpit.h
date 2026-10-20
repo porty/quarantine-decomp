@@ -12,6 +12,7 @@
 #include "assets/game_data.h"
 #include "assets/spr.h"
 #include "core/image.h"
+#include "game/objects.h"
 #include "world/renderer.h"
 
 namespace q {
@@ -40,7 +41,7 @@ struct HudState {
     bool has_target = false;
     int target_dx = 0, target_dy = 0;  // map cells, camera - target
     int cd_track = 0;           // word 0x8ed44
-    std::vector<std::pair<int, int>> radar_blips;  // (view x, view z) of enemies; later: classes
+    std::vector<RadarBlip> radar_blips;  // street-pool vehicles and waiting peds (hud_draw_radar 0x2ebec)
 };
 
 class Cockpit {

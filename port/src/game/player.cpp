@@ -1,6 +1,7 @@
 #include "game/player.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "world/fixed.h"
 
@@ -85,7 +86,22 @@ Camera Player::camera() const {
                   view_heading_ / 16.0};
 }
 
-void Player::step(const DriveInput& in, const std::vector<ObjectHit>& object_hits) {
+CabState Player::cab_state() const {
+    CabState c;
+    c.x = cam_x_;
+    c.y = cam_y_;
+    c.z = cam_z_;
+    c.heading16 = heading_;
+    c.view_heading16 = view_heading_;
+    c.speed = speed_;
+    c.vx8 = vx8_;
+    c.vy8 = vy8_;
+    c.driving = true;
+    c.anim_tick = jump_counter_ == 0;
+    return c;
+}
+
+void Player::step(const DriveInput& in, const std::vector<ObjectHit>& object_hits, ObjectSystem* objects) {
     if (nitro_timer_) --nitro_timer_;
     jump_counter_ = jump_counter_ == 0 ? fps_mul(1) : jump_counter_ - 1;  // divider 0x93934
 
@@ -103,6 +119,8 @@ void Player::step(const DriveInput& in, const std::vector<ObjectHit>& object_hit
     }
 
     drive_physics(in, object_hits);
+    // (player_ram_objects 0x2e240: ram weapon only, not ported yet)
+    if (objects) collide_objects(*objects);
     block_triggers();
     bump_update();
     terrain_effects();
@@ -403,6 +421,143 @@ void Player::take_damage(int d) {
         if (armour_ <= 0) armour_ = armour_level_ = 0;
     }
     hull_ = std::max(0, hull_ - d);
+}
+
+// player_collide_objects 0x26c48 (driving_spec §4.5): the first street-pool
+// object whose box overlaps the cab's 64x64x20 box reacts, by class.
+void Player::collide_objects(ObjectSystem& objects) {
+    for (int i = 0; i < ObjectSystem::kPoolSize; ++i) {
+        const int s = ObjectSystem::kPoolFirst + i;
+        const GameObject& o = objects.obj(s);
+        if (o.state == 0 || o.radius == 0) continue;
+        if (!ObjectSystem::overlaps_cab(o, cam_x_, cam_y_, cam_z_)) continue;
+        switch (o.cls) {
+            case 3: hit_vehicle(objects, s); break;
+            // TODO(street objects, peds): classes 0, 4, 5, 6, 7, 8, 10 (table 0x26c1c).
+            default: break;
+        }
+        return;
+    }
+}
+
+// enemy_side_of_player 0x15070: 1 ahead (within 45 degrees), 2 left, 0 behind, 3 right.
+int Player::side_of_cab(const GameObject& o) const {
+    int dx = s16(o.x - cam_x_ + vx8_), dy = s16(o.y - cam_y_ + vy8_);
+    int a = atan2_deg(dy, dx) - (heading_ >> 4);
+    if (a < 0) a += 360;
+    if (a > 360) a -= 360;
+    if (a >= 315 || a <= 45) return 1;
+    if (a <= 135) return 2;
+    if (a <= 225) return 0;
+    return 3;
+}
+
+// player_hit_vehicle 0x14a6c: momentum exchange between the cab (mass 10) and
+// a vehicle, then knockback, spin and damage by where the vehicle is.
+void Player::hit_vehicle(ObjectSystem& objects, int slot) {
+    GameObject& e = objects.obj(slot);
+    const int m = e.mass;
+    if (e.state == 9) {  // out of control: finish it off
+        bump_start(0);
+        e.mission = 0;  // mission_target_destroyed 0x20f44
+        e.state = 3;
+        e.frame = 0;
+        return;
+    }
+    if (e.state == 3) return;
+    // TODO(weapons): ram weapon (word 0x9388a == 1) with the vehicle ahead: ram it
+    // (0x2df1c), bump, destroy.
+
+    // A 16-bit "+0x400 on the high byte" after the square roots (x87 fsqrt, truncated).
+    auto add_hi4 = [](int v) { return s16((v & 0xFF) | ((((v >> 8) + 4) & 0xFF) << 8)); };
+    const int px = vx8_ * 32, py = vy8_ * 32;
+    const int cx = (10 * px + m * (e.vx * 512 - px)) / (10 + m);
+    const int cy = (10 * py + m * (e.vy * 512 - py)) / (10 + m);
+    const int ex = px + cx - e.vx * 256, ey = py + cy - e.vy * 256;
+    e.knock_dir = atan2_deg(ey, ex);
+    e.knock = add_hi4(static_cast<int>(std::sqrt(static_cast<double>(ex * ex + ey * ey)))) >> 1;
+    knockback_dir_ = atan2_deg(cy, cx);
+    knockback_mag_ = add_hi4(static_cast<int>(std::sqrt(static_cast<double>(cx * cx + cy * cy)))) >> 1;
+
+    const int side = side_of_cab(e);
+    const int qe = heading_quantize4(s16(e.heading << 4)), qp = heading_quantize4(heading_);
+    if (speed_ > 192 || knockback_mag_ > 192 || e.speed > 16 || e.knock > 16) sounds_.push_back(0x10);  // impact
+    const int dmg = std::min(speed_ >> 6, 5);  // damage to the vehicle (negative when reversing, as in the original)
+
+    if (side == 1) {  // ahead
+        if (e.speed == 0) {  // parked
+            e.attack_mode = e.target_speed = e.body_angle = 0;
+            e.hp -= dmg;
+            e.state = 8;
+            e.spin = static_cast<int8_t>(speed_ >> 3);
+            speed_ = 0;
+            speed_fx_ = 0;
+            e.hit_cause = 8;
+            return;
+        }
+        if (qe == qp) {  // rear-ending it
+            speed_ = s16(knockback_mag_ >> 4);
+            knockback_mag_ = 0;
+            e.speed += 2;
+            speed_fx_ = speed_ << 8;
+            return;
+        }
+        int opp = qe + 0xB40;
+        if (opp > 0x1670) opp -= 0x1680;
+        if (opp == qp) {  // head-on
+            // TODO(effects): screen shake 0x2cff0(0, 0, 3) when m >= 15 and its speed > 4.
+            speed_ = 0;
+            e.speed = 0;
+            e.target_speed = 0;
+            e.hit_cause = 8;
+            e.hp -= dmg;
+            speed_fx_ = 0;
+            e.state = 19;
+            spin_add(objects.rand8().next() % 4 + 2, 1);
+            return;
+        }
+        e.hit_cause = 8;  // crossing
+        e.attack_mode = e.body_angle = 0;
+        e.hp -= dmg;
+        e.spin = static_cast<int8_t>(speed_ >> 3);
+        speed_ = 0;
+        e.target_speed = 0;
+        speed_fx_ = 0;
+        e.state = 8;
+        return;
+    }
+    if (side == 0) {  // behind: the cab is shunted
+        if (e.speed > 16) spin_add(objects.rand8().next() % 4 + 4, 1);
+        speed_ = s16(speed_ + e.speed * 8);
+        e.target_speed = -12;
+        e.state = 19;
+        speed_fx_ = speed_ << 8;
+        e.speed = 0;
+        return;
+    }
+    // side (2 left, 3 right)
+    // TODO(effects): screen shake 0x2cff0(0, 0, 8) when its speed > 8.
+    if (e.speed > 12) spin_add(e.speed >> 2, side == 2 ? -1 : 1);
+    const int d = (m / 10) * (e.speed >> 2);
+    if (d > 0) take_damage(s16(d));
+    e.speed = 0;
+    speed_ = 0;
+    e.target_speed = -12;
+    e.state = 19;
+    speed_fx_ = 0;
+}
+
+// player_spin_add 0x32068
+void Player::spin_add(int n, int dir) {
+    if (spin_frames_ <= n) spin_dir_ = dir;
+    spin_frames_ += n;
+}
+
+// player_bump_start 0x31f20
+void Player::bump_start(int row) {
+    if (bump_step_ != 0) return;
+    bump_step_ = 1;
+    bump_row_ = row;
 }
 
 // player_jump_start 0x31f44

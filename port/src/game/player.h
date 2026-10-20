@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "game/objects.h"
 #include "world/collision.h"
 #include "world/level.h"
 #include "world/renderer.h"
@@ -34,8 +35,12 @@ public:
     void spawn(int x, int y, int heading16);
 
     // One original frame. object_hits are the renderer's records from the
-    // previous frame (map objects in contact range).
-    void step(const DriveInput& in, const std::vector<ObjectHit>& object_hits);
+    // previous frame (map objects in contact range). With an object system
+    // the cab collides with the street pool (player_collide_objects).
+    void step(const DriveInput& in, const std::vector<ObjectHit>& object_hits, ObjectSystem* objects = nullptr);
+
+    // The globals the actors read (cam_pos, headings, speed, velocity, anim tick).
+    CabState cab_state() const;
 
     // Render camera: position lags the physics by one frame when moving forward.
     Camera camera() const;
@@ -67,6 +72,11 @@ private:
     void terrain_effects();
     void take_damage(int d);
     void jump_start(int n);
+    void collide_objects(ObjectSystem& objects);
+    void hit_vehicle(ObjectSystem& objects, int slot);
+    int side_of_cab(const GameObject& o) const;
+    void spin_add(int n, int dir);
+    void bump_start(int row);
 
     const Level& level_;
 

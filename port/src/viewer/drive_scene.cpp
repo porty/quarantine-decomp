@@ -9,15 +9,19 @@
 namespace q {
 
 DriveScene::DriveScene(const GameData& data, int city)
-    : data_(data), cockpit_(std::make_unique<Cockpit>(data)) {
+    : data_(data), enemy_(parse_enemy_enc(data.read("enemy.enc"))), cockpit_(std::make_unique<Cockpit>(data)) {
     load_city(city);
 }
 
 void DriveScene::load_city(int city) {
     player_.reset();
+    objects_.reset();
+    art_.reset();
     renderer_.reset();
     level_ = std::make_unique<Level>(Level::load(data_, city));
     renderer_ = std::make_unique<Renderer>(*level_);
+    art_ = std::make_unique<ActorArt>(data_, enemy_, city);
+    objects_ = std::make_unique<ObjectSystem>(*level_, enemy_, *art_);
     player_ = std::make_unique<Player>(*level_);
     Camera start = default_camera(*level_);
     player_->spawn(static_cast<int>(start.x), static_cast<int>(start.y), static_cast<int>(start.heading * 16));
@@ -39,14 +43,24 @@ void DriveScene::key_down(Key key) {
     }
 }
 
+// The main loop's order (actors_spec §1.2, driving_spec §0): spawn_dispatch
+// sees last frame's cab, the player moves first, then the street pool reacts
+// to the cab's new position; the renderer draws what the thinks queued.
+void DriveScene::step_frame(const DriveInput& in) {
+    objects_->spawn_dispatch(player_->cab_state());
+    player_->step(in, renderer_->object_hits(), objects_.get());
+    objects_->run_street_pool(player_->cab_state());
+    objects_->end_frame();
+}
+
 void DriveScene::simulate(const DriveInput& in, int n) {
     for (int i = 0; i < n; ++i) {
-        player_->step(in, renderer_->object_hits());
+        step_frame(in);
         renderer_->advance(1.0 / Player::kStepHz);
         // The original detects map-object contacts while rendering; keep the
         // records fresh for headless runs by rendering into a scratch buffer.
         static Indexed8 scratch(kScreenW, kScreenH);
-        renderer_->render(player_->camera(), scratch);
+        renderer_->render(player_->camera(), scratch, &objects_->draw_list());
     }
 }
 
@@ -65,7 +79,7 @@ void DriveScene::update(const KeyState& keys, double dt) {
         in.jump = jump_latch_;
         in.look = look_;
         nitro_latch_ = jump_latch_ = false;
-        player_->step(in, renderer_->object_hits());
+        step_frame(in);
         renderer_->advance(step);
         switch (player_->take_door_event()) {
             case DoorEvent::Repair: status_ = "REPAIR BAY"; break;
@@ -77,6 +91,7 @@ void DriveScene::update(const KeyState& keys, double dt) {
         if (player_->drowned()) load_city(level_->city);
     }
     auto sounds = player_->take_sounds();
+    for (int id : objects_->take_sounds()) sounds.push_back(id);
     if (sound_) {
         for (int id : sounds) sound_->play(id);
         sound_->update_engine(player_->speed());
@@ -87,7 +102,7 @@ void DriveScene::render(Indexed8& screen, Palette& palette) {
     palette = level_->palette;  // the cockpit is shown with the zone palette
     CockpitMode mode = look_ > 0 ? CockpitMode::LookLeft : look_ < 0 ? CockpitMode::LookRight : CockpitMode::Forward;
     renderer_->set_view_window(Cockpit::view_window(mode));
-    renderer_->render(player_->camera(), view_);
+    renderer_->render(player_->camera(), view_, &objects_->draw_list());
 
     HudState hud;
     hud.steer = player_->steer();
@@ -95,6 +110,7 @@ void DriveScene::render(Indexed8& screen, Palette& palette) {
     hud.nitro_active = player_->nitro_active();
     hud.hull = player_->hull();
     hud.view_heading16 = player_->view_heading16();
+    hud.radar_blips = objects_->radar_blips(player_->cab_state());
     cockpit_->compose(mode, view_, hud, screen);
 }
 
@@ -105,9 +121,9 @@ void DriveScene::leave() {
 std::string DriveScene::caption() const {
     char buf[200];
     Camera c = player_->camera();
-    std::snprintf(buf, sizeof buf, "%s  speed %d  steer %d  hull %d  nitro %d  x %.0f y %.0f z %.0f  %s",
+    std::snprintf(buf, sizeof buf, "%s  speed %d  steer %d  hull %d  nitro %d  x %.0f y %.0f z %.0f  cars %d  %s",
                   city_name(level_->city), player_->speed(), player_->steer(), player_->hull(),
-                  player_->nitro_count(), c.x, c.y, c.z, status_.c_str());
+                  player_->nitro_count(), c.x, c.y, c.z, objects_->count_vehicles(), status_.c_str());
     return buf;
 }
 

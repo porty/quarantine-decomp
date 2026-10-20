@@ -219,9 +219,11 @@ void Cockpit::draw_panel_gauges(const HudState& hud) {
 // hud_draw_radar 0x2ebec: redrawn every frame; ahead is up, 1 px = 64 units.
 void Cockpit::draw_radar(const HudState& hud, Indexed8& screen) const {
     put(screen, radar2_, 11, 176, 3, false);
-    for (auto [vx, vz] : hud.radar_blips) {
-        int rx = vx / 64, ry = -vz / 64;
-        if (rx > -12 && rx < 12 && ry > -11 && ry < 11) put(screen, radar2_, 9, 197 + rx, 16 + ry, true);
+    for (const RadarBlip& b : hud.radar_blips) {
+        int rx = b.view_x / 64, ry = -b.view_z / 64;
+        // RADAR2 frame 10 green (peds), 8 yellow (type 11), 9 red (other vehicles)
+        int f = b.kind == BlipKind::Pedestrian ? 10 : b.kind == BlipKind::Spinner ? 8 : 9;
+        if (rx > -12 && rx < 12 && ry > -11 && ry < 11) put(screen, radar2_, f, 197 + rx, 16 + ry, true);
     }
     put(screen, radar2_, 10, 197, 16, false);
 }
