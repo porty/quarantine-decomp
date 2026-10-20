@@ -32,6 +32,9 @@ private:
 
 struct FogTables {
     std::array<Colormap, 16> maps{};
+    // Actor tint tables (build_tint_table 0x34624): as the fog maps, except
+    // the grey ramp 0x90..0x9f is recoloured and darkened toward black.
+    std::array<std::array<Colormap, 16>, 8> tints{};
     uint8_t fill = 0;  // palette index nearest the fog colour (sky fill / clear colour)
 
     // Colormap for a shade value (z*256/fog_distance), clamped like the game.

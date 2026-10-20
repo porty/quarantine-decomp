@@ -112,6 +112,37 @@ FogTables build_fog_tables(const Palette& pal, const std::array<uint8_t, 3>& fog
         }
     }
     t.fill = tree.nearest(fog[0], fog[1], fog[2]);
+
+    // Tint functions 0x34244.. (m = grey level, all divisions truncate).
+    auto tint = [](int k, int m, int& r, int& g, int& b) {
+        switch (k) {
+            case 0: r = 82 * m / 100; g = b = 27 * m / 100; break;
+            case 1: r = 0; g = 100 * m / 150; b = 0; break;
+            case 2: r = 54 * m / 130; g = 68 * m / 130; b = 85 * m / 130; break;
+            case 3: r = g = m; b = 0; break;
+            case 4: r = 99 * m / 130; g = 64 * m / 130; b = 43 * m / 130; break;
+            case 5: r = g = b = m; break;
+            case 6: r = 99 * m / 100; g = 60 * m / 100; b = 0; break;
+            default: break;
+        }
+    };
+    for (int k = 0; k < 8; ++k) {
+        for (int i = 0; i < 16; ++i) {
+            for (int c = 0; c < 256; ++c) {
+                uint8_t out = t.maps[static_cast<size_t>(i)][static_cast<size_t>(c)];
+                if (c >= 0x90 && c < 0xA0) {
+                    int v = 63 - 3 * (c - 0x90);
+                    int r = v, g = v, b = v;
+                    tint(k, v, r, g, b);
+                    r += static_cast<int16_t>(-r * i) >> 4;
+                    g += static_cast<int16_t>(-g * i) >> 4;
+                    b += static_cast<int16_t>(-b * i) >> 4;
+                    out = tree.nearest(r, g, b);
+                }
+                t.tints[static_cast<size_t>(k)][static_cast<size_t>(i)][static_cast<size_t>(c)] = out;
+            }
+        }
+    }
     return t;
 }
 

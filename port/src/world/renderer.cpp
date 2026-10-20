@@ -95,7 +95,8 @@ ViewPoint Renderer::xform_local(int lx, int ly, int16_t off_x, int16_t off_z) co
     return {s16(tab_x_[i].x + tab_y_[j].x - off_x), s16(tab_x_[i].z + tab_y_[j].z - off_z)};
 }
 
-void Renderer::render(const Camera& cam, Indexed8& screen) {
+void Renderer::render(const Camera& cam, Indexed8& screen, const std::vector<RenderActor>* actors) {
+    actors_ = actors;
     setup_view(cam);
     items_.clear();
     object_hits_.clear();
@@ -131,6 +132,23 @@ void Renderer::collect_cell(int dx, int dy) {
     DrawItem base{DrawItem::Kind::Wall, block, 0, cell.variant(), s16(-v0x), s16(-v0z),
                   s16((cam_x_ & 511) - dx * 512), s16((cam_y_ & 511) - dy * 512)};
     const BlockBsp& bsp = level_.bsp[bi];
+    // Dynamic objects in this cell go down the BSP too (render_block 0x40499).
+    dynamic_leaves_.assign(bsp.nodes.size(), {});
+    if (actors_ && bsp.root >= 0) {
+        for (size_t i = 0; i < actors_->size(); ++i) {
+            const RenderActor& act = (*actors_)[i];
+            if ((act.x >> 9) != cell_x || (act.y >> 9) != cell_y) continue;
+            int lx = act.x & 511, ly = act.y & 511, lz = act.z - 2;
+            int node = bsp.root;
+            while (bsp.nodes[static_cast<size_t>(node)].kind != BspNode::Kind::Leaf) {
+                const BspNode& nn = bsp.nodes[static_cast<size_t>(node)];
+                bool to_a = nn.kind == BspNode::Kind::Wall ? nn.nx * (lx - nn.x) + nn.ny * (ly - nn.y) > 0 : lz < nn.z;
+                node = to_a ? nn.back : nn.front;
+            }
+            auto& leaf = dynamic_leaves_[static_cast<size_t>(node)];
+            leaf.insert(leaf.begin(), static_cast<int>(i));
+        }
+    }
     if (bsp.root >= 0) visit(*block, bsp, bsp.root, base, leaf_objects_[bi]);
     ++cells_drawn_;
 }
@@ -164,14 +182,23 @@ void Renderer::visit(const Block& block, const BlockBsp& bsp, int node, const Dr
         }
         case BspNode::Kind::Leaf: {
             // render_bsp_objects (0x3ff70): farthest first by squared distance.
+            // Static objects are encoded as i >= 0, actors as -1 - i.
             std::vector<std::pair<int, int>> keyed;
             for (int i : leaf_objects[static_cast<size_t>(node)]) {
                 const BlockObject& o = block.objects[static_cast<size_t>(i)];
                 int ddx = base.cam_lx - o.x, ddy = base.cam_ly - o.y, ddz = cam_z_ - (o.z - 1);
                 keyed.emplace_back(ddx * ddx + ddy * ddy + ddz * ddz, i);
             }
+            for (int i : dynamic_leaves_[static_cast<size_t>(node)]) {
+                const RenderActor& a = (*actors_)[static_cast<size_t>(i)];
+                int ddx = base.cam_lx - (a.x & 511), ddy = base.cam_ly - (a.y & 511), ddz = cam_z_ - (a.z - 2);
+                keyed.emplace_back(ddx * ddx + ddy * ddy + ddz * ddz, -1 - i);
+            }
             std::stable_sort(keyed.begin(), keyed.end(), [](auto& p, auto& q2) { return p.first > q2.first; });
-            for (auto& [key, i] : keyed) emit(DrawItem::Kind::Object, i);
+            for (auto& [key, i] : keyed) {
+                if (i >= 0) emit(DrawItem::Kind::Object, i);
+                else emit(DrawItem::Kind::Actor, -1 - i);
+            }
             break;
         }
     }
@@ -182,6 +209,7 @@ void Renderer::draw_item(const DrawItem& item, Indexed8& screen) {
         case DrawItem::Kind::Wall: draw_wall(item, screen); break;
         case DrawItem::Kind::Floor: draw_floor(item, screen); break;
         case DrawItem::Kind::Object: draw_object(item, screen); break;
+        case DrawItem::Kind::Actor: draw_actor(item, screen); break;
     }
 }
 
@@ -508,6 +536,57 @@ void Renderer::draw_floor(const DrawItem& item, Indexed8& screen) {
     }
 }
 
+// spr_scale_blit 0x3b9c0 / _flip 0x3bc0c: dstH+1 rows, 22.10 column stepping.
+void Renderer::scale_blit(const Indexed8& spr, int x0, int y0, int dst_w, int dst_h, const Colormap& cm, bool mirror,
+                          Indexed8& screen) const {
+    const int src_h = spr.h, src_w = spr.w;
+    if (dst_w <= 0 || dst_h <= 0 || src_w <= 0 || src_h <= 0) return;
+    if (x0 + dst_w <= view_.x0 || x0 > view_.x1) return;
+    int ys = y0, ye = y0 + dst_h + 1;
+    if (view_.y1 < y0 || view_.y0 >= ye) return;
+    uint32_t vstep = static_cast<uint32_t>((src_h << 10) / dst_h);
+    uint32_t vstart = 0;
+    if (y0 < view_.y0) { vstart = vstep * static_cast<uint32_t>(view_.y0 - y0); ys = view_.y0; }
+    if (ye > view_.y1) ye = view_.y1;
+    if (ys >= ye) return;
+    int col_adv = src_w / dst_w, fstep = ((src_w % dst_w) << 10) / dst_w, facc = 0, col = 0;
+    int count = dst_w;
+    if (x0 + count > view_.x1) count -= x0 + count - view_.x1;
+    for (int x = x0; count > 0; ++x, --count) {
+        int sc = mirror ? src_w - 1 - col : col;
+        if (x >= view_.x0 && col < src_w) {
+            uint32_t vv = vstart;
+            for (int y = ys; y < ye; ++y, vv += vstep) {
+                int row = static_cast<int>(vv >> 10);
+                if (row >= src_h) break;
+                uint8_t t = spr.at(sc, row);
+                if (t) screen.at(x, y) = cm[t];
+            }
+        }
+        facc += fstep;
+        if (facc >= 0x400) { col += col_adv + 1; facc &= 0x3FF; } else col += col_adv;
+    }
+}
+
+// actor_draw 0x2da48: exact rotation (no grid snap), centred, depth shade.
+void Renderer::draw_actor(const DrawItem& item, Indexed8& screen) {
+    const RenderActor& a = (*actors_)[static_cast<size_t>(item.index)];
+    if (!a.bank || a.frame < 0 || static_cast<size_t>(a.frame) >= a.bank->frames.size()) return;
+    int lx = a.x & 511, ly = a.y & 511;
+    int vx = -((lx * cos_ - ly * sin_) >> 11) - item.off_x;
+    int vz = ((ly * cos_ + lx * sin_) >> 11) - item.off_z;
+    if (vz <= 15) return;
+    int sx = proj_x(vx, vz), sy = proj_y(a.z, cam_z_, vz);
+    int s = (a.size << 7) / vz;
+    if (s <= 20) return;
+    int shade = std::min(vz >> 7, 15);
+    const Colormap& cm = a.tint >= 0 && a.tint < 8 ? fog_.tints[static_cast<size_t>(a.tint)][static_cast<size_t>(shade)]
+                                                    : fog_.maps[static_cast<size_t>(shade)];
+    const Indexed8& spr = a.bank->frames[static_cast<size_t>(a.frame)];
+    int dst_w = (s * spr.w) >> 8, dst_h = (s * spr.h) >> 8;
+    scale_blit(spr, sx - (dst_w >> 1), sy - (dst_h >> 1), dst_w, dst_h, cm, a.mirror, screen);
+}
+
 // obj_draw_world 0x42730 + spr_scale_blit 0x3b9c0.
 void Renderer::draw_object(const DrawItem& item, Indexed8& screen) {
     const BlockObject& o = item.block->objects[static_cast<size_t>(item.index)];
@@ -529,31 +608,7 @@ void Renderer::draw_object(const DrawItem& item, Indexed8& screen) {
     if (dst_w <= 0 || dst_h <= 0) return;
     int x0 = sx - (dst_w >> 1), y0 = sy - dst_h;
 
-    // spr_scale_blit: dstH+1 rows, column stepping in 22.10.
-    if (x0 + dst_w <= view_.x0 || x0 > view_.x1) return;
-    int ys = y0, ye = y0 + dst_h + 1;
-    if (view_.y1 < y0 || view_.y0 >= ye) return;
-    uint32_t vstep = static_cast<uint32_t>((src_h << 10) / dst_h);
-    uint32_t vstart = 0;
-    if (y0 < view_.y0) { vstart = vstep * static_cast<uint32_t>(view_.y0 - y0); ys = view_.y0; }
-    if (ye > view_.y1) ye = view_.y1;
-    if (ys >= ye) return;
-    int col_adv = src_w / dst_w, fstep = ((src_w % dst_w) << 10) / dst_w, facc = 0, col = 0;
-    int count = dst_w;
-    if (x0 + count > view_.x1) count -= x0 + count - view_.x1;
-    for (int x = x0; count > 0; ++x, --count) {
-        if (x >= view_.x0 && col < src_w) {
-            uint32_t vv = vstart;
-            for (int y = ys; y < ye; ++y, vv += vstep) {
-                int row = static_cast<int>(vv >> 10);
-                if (row >= src_h) break;
-                uint8_t t = spr.at(col, row);
-                if (t) screen.at(x, y) = cm[t];
-            }
-        }
-        facc += fstep;
-        if (facc >= 0x400) { col += col_adv + 1; facc &= 0x3FF; } else col += col_adv;
-    }
+    scale_blit(spr, x0, y0, dst_w, dst_h, cm, false, screen);
 }
 
 }  // namespace q
