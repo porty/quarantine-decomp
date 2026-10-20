@@ -48,3 +48,51 @@ inline SinCos sincos16(int angle) {
 }
 
 }  // namespace q
+
+namespace q {
+
+// atan2_deg 0x30980: whole degrees 0..359 of the vector (b, a) measured from
+// the +a axis towards the +b axis, from a truncated arctangent table (0x88868,
+// trunc(atan(i/256)) degrees). Inputs are s16. atan2_deg(dy, dx) is the
+// compass bearing of (dx, dy) (0 = +y, 90 = +x); atan2_deg(dx, dy) is the
+// math angle (0 = +x, 90 = +y).
+inline int atan2_deg(int a_in, int b_in) {
+    static const auto table = [] {
+        std::array<int8_t, 256> t{};
+        for (int i = 0; i < 256; ++i)
+            t[static_cast<size_t>(i)] = static_cast<int8_t>(std::atan(i / 256.0) * 180.0 / 3.14159265358979323846);
+        return t;
+    }();
+    const int a = static_cast<int16_t>(a_in), b = static_cast<int16_t>(b_in);
+    if (a == 0 && b == 0) return 0;
+    const int aa = a < 0 ? -a : a, ab = b < 0 ? -b : b;
+    if (aa < ab) {
+        int t = table[static_cast<size_t>((aa << 8) / ab)];
+        if (a < 0 && b >= 0) return t + 90;
+        if (a < 0 && b < 0) return 270 - t;
+        if (b >= 0) return 90 - t;
+        return t + 270;
+    }
+    if (aa == ab) {
+        if (a > 0 && b > 0) return 45;
+        if (a < 0 && b > 0) return 135;
+        if (a < 0 && b < 0) return 225;
+        return 315;
+    }
+    int t = table[static_cast<size_t>((ab << 8) / aa)];
+    if (a < 0 && b >= 0) return 180 - t;
+    if (a < 0 && b < 0) return t + 180;
+    if (a > 0 && b < 0 && t != 0) return 360 - t;
+    return t;
+}
+
+// heading_quantize4 0x25cd0 (1/16 degree in and out): the nearest of the four
+// axis headings, with the original's inclusive, ordered bounds.
+inline int heading_quantize4(int a16) {
+    if (a16 >= 0x870 && a16 <= 0xD70) return 0xB40;
+    if (a16 >= 0x2D0 && a16 <= 0x870) return 0x5A0;
+    if (a16 >= 0xD70 && a16 <= 0x13B0) return 0x10E0;
+    return 0;
+}
+
+}  // namespace q

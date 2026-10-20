@@ -21,7 +21,8 @@ int floor_height_below(const Level& lv, int x, int y, int zref);
 int roof_height_above(const Level& lv, int x, int y, int camz);
 
 // get_ground_height 0x41594: lowest surface under the point (largest z), or
-// -32000 when there is none (the original's sentinel bug).
+// -32000 when the block has no floor there (the original's sentinel bug);
+// 0 on an empty cell.
 int lowest_ground(const Level& lv, int x, int y);
 
 struct WallHit {

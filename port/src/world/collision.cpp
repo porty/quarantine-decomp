@@ -67,7 +67,7 @@ int roof_height_above(const Level& lv, int x, int y, int camz) {
 
 int lowest_ground(const Level& lv, int x, int y) {
     const Block* b = block_at(lv, x, y);
-    if (!b) return -32000;
+    if (!b) return 0;  // empty cell
     int lx = x & 511, ly = y & 511, best = -32000;
     for (const Floor& f : b->floors) {
         if (f.vy(0) >= f.vy(2)) continue;

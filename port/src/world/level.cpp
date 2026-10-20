@@ -22,6 +22,7 @@ Level Level::load(const GameData& data, int city) {
     lv.depth_shade = parse_data_dat(data.read("data" + n + ".dat"));
 
     lv.road_type = parse_block_table(data.read("colldat.dat"))[static_cast<size_t>(city)];
+    lv.spawn_mask = parse_block_table(data.read("trigdat.dat"))[static_cast<size_t>(city)];
     lv.map = parse_map(data.read(files.map));
     lv.blocks = parse_blk(data.read(files.blk));
     lv.texture_anims = parse_anim_dat(data.read("anim" + n + ".dat"));

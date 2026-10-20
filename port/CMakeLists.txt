@@ -22,6 +22,7 @@ endif()
 add_library(quar_engine STATIC
   src/assets/city.cpp
   src/assets/economy.cpp
+  src/assets/enemy_enc.cpp
   src/assets/fli.cpp
   src/assets/game_data.cpp
   src/assets/img.cpp
@@ -31,6 +32,7 @@ add_library(quar_engine STATIC
   src/audio/mixer.cpp
   src/audio/sound_bank.cpp
   src/core/palette.cpp
+  src/game/actor_art.cpp
   src/game/cockpit.cpp
   src/game/player.cpp
   src/viewer/asset_viewer.cpp
@@ -90,6 +92,7 @@ if(QUAR_BUILD_TESTS AND NOT EMSCRIPTEN)
     tests/test_city.cpp
     tests/test_renderer.cpp
     tests/test_player.cpp
+    tests/test_actors.cpp
     tests/test_audio.cpp
     tests/test_img.cpp
     tests/test_lzss.cpp

@@ -29,6 +29,7 @@ struct Level {
     FloorFlags floor_flags;
     DepthShade depth_shade;
     std::array<uint8_t, 128> road_type{};  // COLLDAT, by map block id
+    std::array<uint8_t, 128> spawn_mask{};  // TRIGDAT, by map block id: bit 0 vehicles, bit 1 pedestrians (actors_spec §8.1)
     std::vector<TextureAnim> texture_anims;  // anim%d.dat
     std::vector<std::vector<uint8_t>> object_behaviour;  // obj%d.dat [page][sprite]
 
