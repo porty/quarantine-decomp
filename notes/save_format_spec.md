@@ -950,3 +950,59 @@ space, as `read_save_descriptions` does. (`frontend_spec.md` §3 says "40 spaces
   write-only `fare_scan_rec_ptr`; word 0x934fc is `fare_waiting_flag`.
 - The think table has 125 entries. Indices 111 (0x20640) and 121 (0x2053c) are an unused type-13 ped
   generator that nothing else references. 0x3eef0 is the only think outside the table, and it is dead code.
+
+---------------------------------------------------------------------------------------------------
+## 8. As implemented in the port (2026-10-21), and corrections to this spec
+
+Code: `port/src/game/save_game.h/.cpp` (`q::save`), `port/src/frontend/save_slots.*` (files),
+`port/src/frontend/save_menu.*` (the screen), `GameFlow` (wiring), `DriveScene::load_game` (§4.5).
+Tests: `port/tests/test_save_game.cpp` (all ten points of §4.7; point 10 runs when `QUARANTINE_SAVES` is set).
+
+**Corrections to the sections above**
+
+| where | was | correct |
+|---|---|---|
+| §2.1, §2.3 "+0x3e for MobSpawner" | the spawner kind is read from +0x3e | The original tells the four spawners apart by their think function (indices 14, 114, 112, 113); nothing reads +0x3e for that. The port keeps the kind in its `GameObject::tag` bookkeeping and maps it to the index. |
+| §1.2 fare block +0x04 | `fare_waiting_flag`: 1 at the hail, 0 at the drop | Writers: 1 at the fare ped's hail (0x1fa32; 0x454c6 is in the dead `fare_ped_ready_unused` path), 0 in `finish` (0x510fe, 0x5118a), when the offer is declined (0x51248) and when a PACKAGE is thrown away (0x32542). Still never read. |
+| §3.4 | `render_three_frames` draws the paused screen | `render_three_frames` 0x133e4 calls `obj_run_all` and `hud_update` three times, so in the original the world advances three frames after a load (and at every level start) before the pause. The port runs nothing and redraws the vehicles only (`draw_for_viewer`), so the loaded state stays exactly the saved one until the player resumes. |
+| §2.1 "On load, set both fields from the same word" | both meanings of a shared offset are set | The port reads only the meaning the record uses (`is_ped_record`: a ped think or class 4) and leaves the other at 0; `capture` uses the same rule, so the round trip is exact. |
+| §4.7 test 7 | `apply` then `capture` is byte-identical | True for `apply` + `capture`. Through the full load (`DriveScene::load_game`) only block 12 (`speed_fx`, file bytes 175..178) differs, because `player_physics_init` zeroes it. |
+
+**Decisions and port choices**
+
+- **Map base B.** `save::kDefaultMapBase` is a placeholder (**0**, `kDefaultMapBaseMeasured = false`) until it is measured
+  in DOSBox (TODO in `save_game.h`). `quarantine.ini [game] map_base = 0x...` overrides it and counts as measured.
+  A save that reveals B (§2.4: a passenger of type 0/2/4/7, else the object vote) teaches it to the session; a recovered
+  value equal to the unmeasured placeholder is not counted as learned (the port's own saves carry it). The vote
+  generates a candidate from every record with a non-zero +0x6c and the cell under its position, scores by pointers
+  that land on tagged cells, and breaks ties by records whose pointer is their own cell. Without a learned B the
+  port writes 0 for every +0x6c and `B + 2·idx` with the placeholder for the fare destination; reading uses the
+  save's own B, else the learned one, else the placeholder.
+- **Think indices.** 106 and 109 (first-frame thinks) and any System index are written back as loaded while the
+  slot is not reset. A System index in a foreign slot is kept as `Opaque`. Index 41 loads as `ToiletInit`; 7 and 9
+  load as the tag init (`TagInit`) when the record's cell holds tag 42/45 or 43, otherwise as the ambient
+  `PedWalker`/`PedStander`. Every other tag-init index loads as `TagInit` with the cell's tag (or the first tag that
+  uses it); the port's `run_tag_init` then turns unported ones into `TagStub` on the first frame, like a fresh tag.
+- **Respawned slots.** `ObjectSystem` marks a slot in `obj_spawn`, `street_pool_alloc`, the map-tag spawner, the
+  ambient vehicle and ped spawners, `ped_init`, `kill` and `release`; `level_start` marks all, `load_reset` clears all.
+- **Load bugs.** Fixed, as proposed in §4.5 (neither changes a file): the saved `fares_field` is kept, and the rubble
+  list is kept and written back into the map (block 0x7e in zone 4 like `random_explosions_think`; the original's
+  `rubble_list_reapply` uses 0x7f everywhere). Kept: the "spawned" bits are clear, so a live tag object can spawn twice.
+- **State added** (§4.2): `GameState::clock_seconds/minutes/hours` (the day clock moved out of `ObjectSystem`'s frame
+  counter; `reset_level_state` clears it), `GameState::fare_waiting`, `Think::Opaque` + `GameObject::orig_think`,
+  `ObjectSystem::respawned()/load_reset()`, `Player::SaveState`. The battery fields were already in `Player`.
+- **Files** (§5.3): the preference directory by default; `quarantine.ini [game] save_dir` points anywhere, e.g. at the
+  original's game directory to share saves both ways. Lookup is case-insensitive (newest wins), writes reuse the
+  existing name or `SAVE%d.GAM` through a temporary file, and every slot without a file gets the 16-byte placeholder.
+  The web build keeps them in IDBFS (`/persist/saves`). The "import from the game directory" option is not
+  implemented; `save_dir` covers it.
+- **Validation** (§4.6): Missing slots list as "NO GAME SAVED" and act as empty; Corrupt ones list as "CORRUPT SAVE"
+  and act as empty.
+
+**What an original DOSBox save needs to contain** to pin B and validate compatibility: a save made **with a regular
+passenger aboard** (accepted fare, mission type 0, `passenger_aboard` 1) or during a **PACKAGE** job gives B exactly
+(`recover_map_base`, or `B = fare_dest_cell_ptr − 2·(cy·W + cx)` with §2.4's formula). One more save in the same
+DOSBox session without a passenger but near map-tag objects (parked cars, wrecks, generators) checks the object vote
+and that B is constant within a run; a save from a second DOSBox run (same configuration) shows whether B is stable
+across runs. For the field-by-field check (`QUARANTINE_SAVES`): a free drive with traffic, a fare, a GANG JOB with
+live gang cars, and a bomb job after the rubble appeared.
