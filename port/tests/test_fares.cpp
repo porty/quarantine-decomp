@@ -394,6 +394,10 @@ TEST("headless: the exit terminal, the SCITY tunnel and the next zone") {
     q::DriveInput idle;
     // A wrong password costs an attempt.
     s.open_exit_terminal();
+    CHECK(s.door_running());  // BAYL0001 and BAYLINK.KPG first
+    int steps = 0;
+    while (s.door_running() && steps++ < 1000) s.simulate(idle, 1);
+    CHECK(steps > 136 && steps < 300);
     CHECK(s.terminal() != nullptr);
     s.simulate(idle, 70);  // the welcome text
     CHECK_EQ(s.terminal()->state(), 1);
@@ -410,6 +414,9 @@ TEST("headless: the exit terminal, the SCITY tunnel and the next zone") {
     s.simulate(idle, 1);
     s.terminal()->key_down(q::Key::Enter);
     s.simulate(idle, 70);
+    CHECK(s.door_running());  // BAYL0033 and BAYLKREV.KPG
+    steps = 0;
+    while ((s.door_running() || s.fading()) && steps++ < 1000) s.simulate(idle, 1);
     CHECK(s.terminal() == nullptr);
     CHECK_EQ(s.game().zone, 5);
     CHECK_EQ(s.game().scity_from_zone, 1);

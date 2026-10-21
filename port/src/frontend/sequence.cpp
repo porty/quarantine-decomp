@@ -81,6 +81,8 @@ Sequence& Sequence::fli(const std::string& file, int loops, const std::string& v
     return add(std::move(s));
 }
 
+Sequence& Sequence::kpg(const std::string& file) { return add(mk(Kind::Kpg, file)); }
+
 Sequence& Sequence::task(std::unique_ptr<SequenceTask> t) {
     Step s = mk(Kind::Task);
     s.task = std::move(t);
@@ -183,6 +185,13 @@ bool Sequence::enter(Step& s) {
             }
             left_ = fli_->ticks_per_frame();
             return false;
+        case Kind::Kpg:
+            kpg_frames_.clear();
+            kpg_pos_ = 0;
+            if (data_.exists(s.name)) kpg_frames_ = decode_kpg(screen_, data_.read(s.name));
+            // The base image on all pages, then 4 retraces and 4 more for the first delta.
+            left_ = kpg_frames_.size() > 1 ? 2 * kKpgRetracesPerFrame : kKpgRetracesPerFrame;
+            return false;
         case Kind::Task:
             s.task->begin(*this);
             return false;
@@ -211,6 +220,7 @@ void Sequence::finish_step(bool aborted) {
         case Kind::Voc:
             if (aborted && sound_) sound_->stop_stream();
             break;
+        case Kind::Kpg: kpg_frames_.clear(); break;
         case Kind::Task: s.task->end(*this); break;
         default: break;
     }
@@ -275,6 +285,15 @@ void Sequence::on_retrace() {
             break;
         case Kind::WaitRetraces:
         case Kind::Voc: complete = --left_ <= 0; break;
+        case Kind::Kpg:
+            if (--left_ > 0) break;
+            if (kpg_pos_ + 1 < kpg_frames_.size()) {  // ModeX_PageFlip: the next frame shows
+                screen_ = kpg_frames_[++kpg_pos_];
+                left_ = kKpgRetracesPerFrame;
+            } else {
+                complete = true;
+            }
+            break;
         case Kind::Task: complete = !s.task->retrace(*this); break;
         default: break;
     }

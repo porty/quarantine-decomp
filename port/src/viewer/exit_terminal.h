@@ -4,9 +4,8 @@
 // open the tunnel to the next zone. The password is compared as a prefix
 // (baylink_check_password 0x13374); three failures throw the player out.
 // Runs at 70 frames per second like the original's retrace loop.
-//
-// TODO(bays): the BAYL0001/ICOBAYLINK.KPG door animation before it and
-// BAYL0033/BAYLKREV.KPG after it (KPG playback is not ported).
+// The BAYL0001/BAYLINK.KPG door animation before it and BAYL0033/
+// BAYLKREV.KPG after it are DriveScene's (open_exit_terminal, close_terminal).
 
 #include <array>
 #include <string>
@@ -36,6 +35,8 @@ public:
     bool captures_escape() const override { return true; }
 
     void step();  // one frame
+    // The welcome text drawn before the terminal fades in (baylink_exit_terminal).
+    void predraw();
     Result result() const { return result_; }
     int state() const { return state_; }
     int failures() const { return fails_; }

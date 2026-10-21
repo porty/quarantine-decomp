@@ -62,6 +62,15 @@ UiText UiText::load(const GameData& data) {
     t.yes_lo = str(0x836c0);
     t.no_hi = str(0x836c4);
     t.no_lo = str(0x836c8);
+    for (size_t i = 0; i < 30; ++i) {
+        t.wk_desc[i] = str(ptr(0x83ca4, i));
+        t.wk_ammo_desc[i] = str(ptr(0x83d1c, i));
+    }
+    for (size_t i = 0; i < 12; ++i) {
+        t.rep_desc[i] = str(ptr(0x83d94, i));
+        t.rep_qty_desc[i] = str(ptr(0x83dc4, i));  // [11] is not a pointer (it reads into the next table): ""
+    }
+    t.shop_blank = str(0x800d4);
     return t;
 }
 

@@ -36,6 +36,12 @@ struct UiText {
     std::string map_target, map_group, map_human, map_dropoff, map_target_dest;
     std::string map_current, map_km_fmt, map_parcel, map_rel_fmt, map_time_fmt, map_time0_fmt, map_cash_fmt;
     std::string yes_hi, yes_lo, no_hi, no_lo;  // "Y"+"ES", "N"+"O" (font pages 1 and 0)
+    // Shop descriptions (frontend_spec §5.6, §7.4), '#' starts a new line:
+    // Weapon King item cat*5+slot and its ammo text, repairman item cat*3+slot
+    // and its quantity text; the blank 5-line text drawn under them (0x800d4).
+    std::array<std::string, 30> wk_desc, wk_ammo_desc;        // tables 0x83ca4, 0x83d1c
+    std::array<std::string, 12> rep_desc, rep_qty_desc;       // tables 0x83d94, 0x83dc4
+    std::string shop_blank;
 
     static UiText load(const GameData& data);
 };

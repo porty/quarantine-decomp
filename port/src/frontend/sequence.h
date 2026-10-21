@@ -22,6 +22,7 @@
 
 #include "assets/fli.h"
 #include "assets/game_data.h"
+#include "assets/kpg.h"
 #include "core/fade.h"
 #include "core/image.h"
 #include "core/palette.h"
@@ -78,6 +79,10 @@ public:
     // optionally with a streamed VOC (fli_play_with_voc 0x4b4e3). Afterwards
     // the RAM palette is the FLI's (also when abandoned by a key).
     Sequence& fli(const std::string& file, int loops, const std::string& voc = {});
+    // play_kpg 0x24f3c: a KPG door animation over the current picture, 4
+    // retraces before the first delta, after each and after the last (136
+    // retraces for the 32 deltas of a bay door). Keys are not read.
+    Sequence& kpg(const std::string& file);
     Sequence& task(std::unique_ptr<SequenceTask> t);
     Sequence& call(std::function<void(Sequence&)> fn);
     Sequence& jump(const std::string& label);
@@ -106,7 +111,7 @@ public:
 private:
     enum class Kind {
         Label, Blank, Image, Clear, FadeIn, FadeOut, WaitRetraces, WaitTicks, MarkTicks, WaitSinceMark,
-        WaitKey, ClearKeys, Voc, Sound, Fli, Task, Call, Jump, Finish
+        WaitKey, ClearKeys, Voc, Sound, Fli, Kpg, Task, Call, Jump, Finish
     };
     struct Step {
         Kind kind = Kind::Label;
@@ -152,6 +157,9 @@ private:
     Palette fli_pal_;
     int fli_loops_left_ = 0;
     bool fli_voc_ = false;
+    // KPG state
+    std::vector<Indexed8> kpg_frames_;
+    size_t kpg_pos_ = 0;
 };
 
 }  // namespace q

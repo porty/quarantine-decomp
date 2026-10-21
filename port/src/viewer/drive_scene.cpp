@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "audio/sound_bank.h"
+#include "frontend/sequence.h"
 
 #include "viewer/city_viewer.h"
 
@@ -96,6 +97,8 @@ void DriveScene::new_game(int zone) {
     if (objects_) objects_->weapons().inv = inventory_;
     map_.reset();
     terminal_.reset();
+    bay_.reset();
+    door_.reset();
     if (player_) player_->set_stock(new_game_stock());
     enter_zone(zone);
     overlay_ = 1;  // level_start: 0x864e4 == 0 -> "WELCOME TO QUARANTINE"
@@ -206,6 +209,8 @@ void DriveScene::apply_porthole() {
 }
 
 void DriveScene::key_down(Key key) {
+    if (door_) return;  // play_kpg never reads the keyboard
+    if (bay_) { bay_->key_down(key); return; }
     if (map_) { map_->key_down(key); return; }
     if (terminal_) { terminal_->key_down(key); return; }
     if (request_ != DriveRequest::None || fade_.active()) return;
@@ -247,7 +252,7 @@ void DriveScene::key_down(Key key) {
 }
 
 void DriveScene::char_input(char c) {
-    if (terminal_) terminal_->char_input(c);
+    if (terminal_ && !door_) terminal_->char_input(c);
 }
 
 // The main loop's order (actors_spec §1.2, driving_spec §0): spawn_dispatch
@@ -305,12 +310,11 @@ void DriveScene::after_frame() {
     switch (door) {
         case DoorEvent::Repair:
         case DoorEvent::WeaponKing:
-            // TODO(bays): bay_sequence 0x10df4 and the shop screens. Until
-            // then the door shows the bay's name for two seconds.
-            bay_message_ = ui_.place[door == DoorEvent::Repair ? 1 : 3];
-            overlay_timer_ = 2 * static_cast<int>(Player::kStepHz);
-            status_ = "bay screens not ported yet";
-            break;
+            // player_terrain_effects: the door's type in word 0x93802 and
+            // screen_request 1; game_main case 1 runs bay_sequence 0x10df4.
+            game_.screen_request = 1;
+            open_bay(door == DoorEvent::Repair ? 1 : 3);
+            return;
         case DoorEvent::ExitTerminal: open_exit_terminal(); return;
         case DoorEvent::Teleport: break;  // zone_teleport: no shipped door has these types
         case DoorEvent::None: break;
@@ -327,9 +331,73 @@ void DriveScene::after_frame() {
     if (player_->drowned() && request_ == DriveRequest::None) raise(DriveRequest::GameOver);  // game_state 2 at once
 }
 
+// The drive screen as it was shown, for the fade-out at a bay door.
+Indexed8 DriveScene::current_screen(Palette& pal) {
+    Indexed8 screen(kScreenW, kScreenH);
+    render(screen, pal);
+    return screen;
+}
+
+// baylink_exit_terminal 0x12d04: the BAYL0001/BAYLINK.KPG door, the
+// terminal faded in, then (close_terminal) BAYL0033/BAYLKREV.KPG.
 void DriveScene::open_exit_terminal() {
     if (sound_) sound_->stop_engine();
-    terminal_ = std::make_unique<ExitTerminal>(data_, ui_, game_.zone);
+    Palette pal;
+    Indexed8 screen = current_screen(pal);
+    door_ = std::make_unique<Sequence>(data_, sound_);
+    door_->screen() = screen;
+    door_->palette() = door_->dac() = pal;
+    door_->fade_out().image("bayl0001.img").fade_in().sound(0x11).kpg("baylink.kpg").fade_out();
+    door_->call([this](Sequence& seq) {  // the terminal picture and its welcome text, faded in
+        terminal_ = std::make_unique<ExitTerminal>(data_, ui_, game_.zone);
+        terminal_->predraw();
+        Palette tp;
+        terminal_->render(seq.screen(), tp);
+        seq.palette() = tp;
+    });
+    door_->fade_in();
+}
+
+// bay_sequence 0x10df4 (frontend_spec §5): the door, the shop, the door.
+void DriveScene::open_bay(int type) {
+    if (sound_) sound_->stop_engine();  // sound_engine_stop
+    Palette pal;
+    Indexed8 screen = current_screen(pal);
+    ShopWallet w;
+    w.money = game_.cash;
+    w.inv = objects_->weapons().inv;
+    w.hull = player_->hull();
+    w.item_type[1] = player_->battery_type();
+    w.item_amount[1] = player_->battery_charge();
+    w.item_type[2] = player_->armour_level();
+    w.item_amount[2] = player_->armour();
+    w.item_amount[3] = player_->nitro_count();
+    bay_ = std::make_unique<BayScene>(data_, ui_, economy_, type, game_.zone, w, screen, pal, sound_);
+}
+
+void DriveScene::close_bay() {
+    const BayScene::Result r = bay_->result();
+    const ShopWallet w = bay_->wallet();
+    bay_.reset();
+    game_.screen_request = 0;
+    if (r == BayScene::Result::Map) {  // type 2: overview_map_screen(1), nothing restored
+        open_map(1);
+        return;
+    }
+    // What the shop changed.
+    game_.cash = w.money;
+    objects_->weapons().inv = w.inv;
+    inventory_ = w.inv;
+    player_->set_hull(w.hull);
+    player_->set_battery(w.item_type[1], w.item_amount[1]);
+    player_->set_armour(w.item_type[2], w.item_amount[2]);
+    player_->set_nitro_count(w.item_amount[3]);
+    // The restore: a repair/weapon/exit target picked on the map is dropped,
+    // a job target kept. (The cockpit, the porthole and the weapon overlays
+    // are not overwritten in the port; the bay time is not game time.)
+    if (game_.target_kind != 2) game_.target_kind = 0;
+    accumulator_ = 0;
+    begin_fade_in();  // pal_fade_in(game palette)
 }
 
 void DriveScene::open_map(int mode) {
@@ -347,14 +415,39 @@ void DriveScene::close_map() {
     look_ = 0;  // hud_mode 2, look_dir 0
 }
 
+// The terminal is done: BAYL0033 and BAYLKREV.KPG, then the cockpit (in
+// SCITY if the password was right) fades in.
 void DriveScene::close_terminal() {
-    const bool granted = terminal_->result() == ExitTerminal::Result::Granted;
-    terminal_.reset();
-    if (granted) enter_scity();
+    Palette tp;
+    Indexed8 screen(kScreenW, kScreenH);
+    terminal_->render(screen, tp);
+    door_ = std::make_unique<Sequence>(data_, sound_);
+    door_->screen() = screen;
+    door_->palette() = door_->dac() = tp;
+    door_->fade_out().image("bayl0033.img").fade_in().sound(0x11).kpg("baylkrev.kpg").fade_out();
+    door_->call([this](Sequence&) {
+        const bool granted = terminal_->result() == ExitTerminal::Result::Granted;
+        terminal_.reset();
+        if (granted) enter_scity();  // (the original enters SCITY in the terminal's last frame)
+        game_.screen_request = 0;
+        accumulator_ = 0;
+        begin_fade_in();
+    });
+}
+
+// A door animation's retraces; when it ends the sub-scene it led to runs.
+void DriveScene::step_door(double dt) {
+    door_->update(dt);
+    if (door_->done()) door_.reset();
 }
 
 void DriveScene::step_sub_screen() {
-    if (map_) {
+    if (door_) {
+        step_door(1.0 / RetraceClock::kRetraceHz);
+    } else if (bay_) {
+        bay_->retrace();
+        if (bay_->result() != BayScene::Result::Running) close_bay();
+    } else if (map_) {
         map_->step();
         if (map_->done()) close_map();
     } else if (terminal_) {
@@ -363,9 +456,15 @@ void DriveScene::step_sub_screen() {
     }
 }
 
+bool DriveScene::sub_screen() const { return map_ || terminal_ || bay_ || door_; }
+
 void DriveScene::simulate(const DriveInput& in, int n) {
     for (int i = 0; i < n; ++i) {
-        if (map_ || terminal_) { step_sub_screen(); continue; }
+        if (sub_screen()) { step_sub_screen(); continue; }
+        if (fade_.active()) {  // pal_fade_in after a bay blocks the game
+            fade_.retrace();
+            continue;
+        }
         if (player_state_ == 0) {  // nobody presses a key in a headless run: drive at once
             overlay_ = 0;
             player_state_ = 2;
@@ -382,6 +481,16 @@ void DriveScene::simulate(const DriveInput& in, int n) {
 }
 
 void DriveScene::update(const KeyState& keys, double dt) {
+    if (door_ || bay_) {
+        if (door_) {
+            step_door(dt);
+        } else {
+            bay_->update(keys, dt);
+            if (bay_->result() != BayScene::Result::Running) close_bay();
+        }
+        accumulator_ = 0;
+        return;
+    }
     if (map_ || terminal_) {
         if (map_) {
             map_->update(keys, dt);
@@ -390,7 +499,7 @@ void DriveScene::update(const KeyState& keys, double dt) {
             terminal_->update(keys, dt);
             if (sound_)
                 for (int id : terminal_->take_sounds()) sound_->play(id);
-            if (terminal_->result() != ExitTerminal::Result::Running) close_terminal();
+            if (terminal_->result() != ExitTerminal::Result::Running && !door_) close_terminal();
         }
         if (sound_)
             for (int id : objects_->take_sounds()) sound_->play(id);
@@ -408,9 +517,8 @@ void DriveScene::update(const KeyState& keys, double dt) {
     }
     accumulator_ += dt;
     const double step = 1.0 / Player::kStepHz;
-    while (accumulator_ >= step && !map_ && !terminal_ && request_ == DriveRequest::None) {
+    while (accumulator_ >= step && !sub_screen() && !fade_.active() && request_ == DriveRequest::None) {
         accumulator_ -= step;
-        if (overlay_timer_ > 0) --overlay_timer_;
         DriveInput in;
         in.up = keys.held(Key::Up);
         in.down = keys.held(Key::Down);
@@ -434,7 +542,7 @@ void DriveScene::update(const KeyState& keys, double dt) {
     for (int id : objects_->take_sounds()) sounds.push_back(id);
     if (sound_) {
         for (int id : sounds) sound_->play(id);
-        if (!map_ && !terminal_ && request_ == DriveRequest::None && !paused_) {
+        if (!sub_screen() && request_ == DriveRequest::None && !paused_) {
             sound_->update_engine(player_->speed());
             sound_->set_loop(0, objects_->weapons().loop_a);  // the saw (sound_loopA/B)
             sound_->set_loop(1, objects_->weapons().loop_b);
@@ -466,12 +574,12 @@ void DriveScene::draw_centre_text(Indexed8& view) const {
         line(ui_.press_key, 96, 96);
     } else if (overlay_ == 2) {
         line(ui_.game_over, 96, 88);
-    } else if (overlay_timer_ > 0 && !bay_message_.empty()) {
-        line(bay_message_, 96, 88);
     }
 }
 
 void DriveScene::render(Indexed8& screen, Palette& palette) {
+    if (door_) { door_->render(screen, palette); return; }
+    if (bay_) { bay_->render(screen, palette); return; }
     if (map_) { map_->render(screen, palette); return; }
     if (terminal_) { terminal_->render(screen, palette); return; }
     palette = fade_.active() ? fade_.shown() : screen_palette();
@@ -527,6 +635,8 @@ void DriveScene::leave() {
 }
 
 std::string DriveScene::caption() const {
+    if (bay_) return bay_->type() == 3 ? "weapon bay" : "repair bay";
+    if (door_) return "bay door";
     if (map_) return "overview map";
     if (terminal_) return "exit terminal";
     char buf[320];

@@ -58,6 +58,7 @@ add_library(quar_engine STATIC
   src/game/vehicle_ai.cpp
   src/game/weapons.cpp
   src/viewer/asset_viewer.cpp
+  src/viewer/bay_scene.cpp
   src/viewer/city_viewer.cpp
   src/viewer/drive_scene.cpp
   src/viewer/exit_terminal.cpp

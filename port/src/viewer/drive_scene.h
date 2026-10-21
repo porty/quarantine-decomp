@@ -17,8 +17,8 @@
 //
 // The campaign (notes/fares_missions_spec.md): fares and missions run in the
 // FareSystem; the overview map and the exit terminal are sub-scenes this
-// scene switches to and back from. Bay doors of the repair and weapon shops
-// only show a message until those screens are ported.
+// scene switches to and back from, like the repair and weapon bays
+// (viewer/bay_scene.h) and the exit bay's door animations.
 
 #include <memory>
 #include <string>
@@ -36,6 +36,7 @@
 #include "game/objects.h"
 #include "game/player.h"
 #include "game/ui_text.h"
+#include "viewer/bay_scene.h"
 #include "viewer/exit_terminal.h"
 #include "viewer/map_screen.h"
 #include "world/level.h"
@@ -64,7 +65,7 @@ public:
     void render(Indexed8& screen, Palette& palette) override;
     std::string caption() const override;
     void leave() override;
-    bool captures_escape() const override { return managed_ || map_ || terminal_; }
+    bool captures_escape() const override { return managed_ || sub_screen(); }
 
     // A new game (options_menu_select 0x2ad04): start cash and inventory,
     // zone `zone` (1 for the campaign), the cab at the zone's start, the
@@ -96,11 +97,18 @@ public:
     FareSystem& fares() { return *fares_; }
     const UiText& ui() const { return ui_; }
     MapScreen* map() { return map_.get(); }
-    ExitTerminal* terminal() { return terminal_.get(); }
+    ExitTerminal* terminal() { return door_ ? nullptr : terminal_.get(); }
+    BayScene* bay() { return bay_.get(); }
+    // A bay door animation (before or after the exit terminal) is playing.
+    bool door_running() const { return door_ != nullptr; }
+    // Driving into a repair (1) or Weapon King (3) door; 2 opens the map
+    // after the door (bay_sequence's dead code).
+    void open_bay(int type);
     // Runs n simulation steps with the given input (tests, headless runs).
     // in.fire / in.alt are held keys: a press is latched like the original's
-    // keyboard handler does. While the map or the terminal is open, a step is
-    // one of their frames instead (the input is ignored; send their keys
+    // keyboard handler does. While the map, the terminal or a bay is open, a
+    // step is one of their frames instead (a retrace of a bay or a door
+    // animation; the input is ignored; send their keys
     // with map()->key_down / terminal()->key_down).
     void simulate(const DriveInput& in, int n);
     // The game's inventory (it survives city changes).
@@ -119,6 +127,10 @@ private:
     void open_map(int mode);
     void close_map();
     void close_terminal();
+    void close_bay();
+    void step_door(double dt);
+    bool sub_screen() const;
+    Indexed8 current_screen(Palette& pal);
     void load_level(int city);
     Player::Stock new_game_stock() const;
     void enter_scity();         // enter_scity 0x2c750
@@ -144,6 +156,8 @@ private:
     std::unique_ptr<BodaArt> boda_;
     std::unique_ptr<MapScreen> map_;
     std::unique_ptr<ExitTerminal> terminal_;
+    std::unique_ptr<BayScene> bay_;
+    std::unique_ptr<Sequence> door_;  // the exit bay's door animations (BAYLINK / BAYLKREV)
     SpriteBank font_;  // FONT.SPR: the centre-screen messages
     Indexed8 view_{kScreenW, kScreenH};
     double accumulator_ = 0;
@@ -158,7 +172,6 @@ private:
     int look_ = 0;
     int lift_frames_ = 0;       // frames in the SCITY exit lift (blockanim_scity_exit_lift 0x3fce0)
     int overlay_ = 0;           // overlay_message_id 0x9392a: 1/3 welcome (state 0), 2 game over
-    int overlay_timer_ = 0;     // bay placeholder: frames left
     int player_state_ = 2;      // word 0x9393a; the debug start drives at once
     int cam_index_ = 0, cam_counter_ = 0;  // player_cam_script: words 0x937f6, 0x9391e
     int holes_ = 0, holes_div_ = 0, death_count_ = 0;  // player_death_bulletholes: 0x89fa6, 0x8a034, 0x89fa4
@@ -169,7 +182,6 @@ private:
     int next_zone_ = 0;
     RetraceClock clock_;
     FadeRunner fade_;
-    std::string bay_message_;   // the shop placeholder shown through the windscreen
     int games_over_ = 0;
     std::string status_;
 };

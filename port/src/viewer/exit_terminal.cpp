@@ -24,8 +24,9 @@ ExitTerminal::ExitTerminal(const GameData& data, const UiText& ui, int zone) : u
     if (data.exists("efont1.spr")) font_ = decode_spr(data.read("efont1.spr"), PixelOrder::Planar);
     buf_.fill(' ');
     buf_[39] = 0;
-    sounds_.push_back(0x11);
 }
+
+void ExitTerminal::predraw() { draw_text(ui_.term_welcome, 64, 40); }
 
 void ExitTerminal::key_down(Key key) {
     k_any_ = true;

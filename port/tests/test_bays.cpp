@@ -467,3 +467,115 @@ TEST("game: shop: Esc leaves quantity mode first, then the shop") {
     tap(s, In::Escape);
     CHECK(!s.running());
 }
+
+// ---------------------------------------------------------------------------
+// The bay scene, headless
+
+namespace {
+
+// Steps the bay until its shop loop runs (door, fades); returns the steps.
+int until_shop(q::DriveScene& s) {
+    q::DriveInput idle;
+    int n = 0;
+    while (s.bay() && !s.bay()->shop() && n < 2000) {
+        s.simulate(idle, 1);
+        ++n;
+    }
+    return n;
+}
+
+int until_driving(q::DriveScene& s) {
+    q::DriveInput idle;
+    int n = 0;
+    while ((s.bay() || s.fading()) && n < 2000) {
+        s.simulate(idle, 1);
+        ++n;
+    }
+    return n;
+}
+
+void key(q::DriveScene& s, q::Key k) {
+    s.key_down(k);
+    s.simulate(q::DriveInput{}, 1);
+}
+
+}  // namespace
+
+TEST("game: headless: driving into the CITY repair bay, a repair and back to the cab") {
+    auto data = open_data();
+    q::DriveScene s(data, 0);
+    s.game().cash = 1000;
+    s.player().set_hull(200);       // 50 %
+    s.player().set_battery(1, 4);   // recharged for free on the way in
+    s.player().spawn(31968, 4472, 0);  // in front of the repair door of cell (62, 9)
+    q::DriveInput up;
+    up.up = true;
+    for (int i = 0; i < 120 && !s.bay(); ++i) s.simulate(up, 1);
+    CHECK(s.bay() != nullptr);
+    CHECK_EQ(s.bay()->type(), 1);
+    CHECK_EQ(s.game().screen_request, 1);
+    s.key_down(q::Key::Escape);  // ignored during the door animation
+    const int door = until_shop(s);
+    CHECK(door > 136 && door < 300);  // fade out, BAYS.KPG (136 retraces), fade out, fade in
+    CHECK(s.bay()->shop() != nullptr);
+    CHECK(s.bay()->shop()->running());
+    CHECK_EQ(s.bay()->wallet().item_amount[1], 30);
+    CHECK_EQ(s.bay()->shop()->category(), 0);
+    key(s, q::Key::Enter);  // repair: choose the percentage
+    CHECK(s.bay()->shop()->quantity_mode());
+    s.bay()->key_down(q::Key::Right);
+    for (int i = 0; i < 40; ++i) s.bay()->retrace(false, true);
+    s.bay()->retrace(false, false);
+    const int q = s.bay()->shop()->quantity();
+    CHECK(q > 10 && q <= 50);
+    key(s, q::Key::Enter);
+    CHECK(s.bay()->shop()->confirming());
+    key(s, q::Key::Enter);
+    for (int i = 0; i < q::Shop::kFlashFrames; ++i) s.simulate(q::DriveInput{}, 1);
+    key(s, q::Key::Escape);
+    CHECK(!s.bay()->shop());  // the door closes
+    const int back = until_driving(s);
+    CHECK(back > 136 && back < 300);
+    CHECK(s.bay() == nullptr);
+    CHECK_EQ(s.game().screen_request, 0);
+    CHECK_EQ(s.player().hull(), 200 + 4 * q);
+    CHECK_EQ(s.game().cash, 1000 - q * s.economy().repairs[0].unit_price);
+    CHECK_EQ(s.player().battery_charge(), 30);
+    q::DriveInput back_up;  // driving again (still facing the door: reverse out)
+    back_up.down = true;
+    s.simulate(back_up, 10);
+    CHECK(s.player().speed() < 0);
+    CHECK(s.bay() == nullptr);
+}
+
+TEST("game: headless: the Weapon King sells a roof gun") {
+    auto data = open_data();
+    q::DriveScene s(data, 0);
+    s.game().cash = 2000;
+    s.game().target_kind = 3;  // a weapon-bay target picked on the map is dropped
+    s.open_bay(3);
+    until_shop(s);
+    CHECK(s.bay()->shop() && s.bay()->shop()->weapon_king());
+    key(s, q::Key::Enter);
+    key(s, q::Key::Enter);
+    const int price = s.economy().weapons[0].price;
+    CHECK_EQ(s.bay()->wallet().money, 2000 - price);
+    for (int i = 0; i < q::Shop::kFlashFrames; ++i) s.simulate(q::DriveInput{}, 1);
+    key(s, q::Key::Escape);
+    until_driving(s);
+    CHECK_EQ(s.game().cash, 2000 - price);
+    CHECK_EQ(s.inventory().level[0], 1);
+    CHECK_EQ(s.inventory().ammo[0], s.economy().weapons[0].max_ammo);
+    CHECK_EQ(s.inventory().current, 0);
+    CHECK_EQ(s.game().target_kind, 0);
+}
+
+TEST("game: headless: bay type 2 opens the map after the door") {
+    auto data = open_data();
+    q::DriveScene s(data, 0);
+    s.open_bay(2);
+    q::DriveInput idle;
+    for (int i = 0; i < 400 && s.bay(); ++i) s.simulate(idle, 1);
+    CHECK(s.bay() == nullptr);
+    CHECK(s.map() != nullptr);
+}
