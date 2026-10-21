@@ -39,6 +39,7 @@ struct HudState {
     int ow51_light_frame = -1, ow51_light_x = 0;  // the BACKSTABBER's arm light (OW51 4/5 at y 129)
     std::vector<HudBlit> weapon_blits;  // this frame's firing animations (cockpit_indicators_draw)
     int battery = 0;            // word 0x92594
+    bool battery_white = false; // the hazard flash (battery_flash_ctr 0x88a68): base 160 instead of 23
     int view_heading16 = 0;     // word 0x9387c
     int target_label = 0;       // index into the label table (0 = FOR HIRE)
     bool has_target = false;    // arrows and distance (target_kind != 0 or the pickup ping)

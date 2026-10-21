@@ -320,6 +320,8 @@ public:
     const std::vector<ScreenSprite>& screen_sprites() const { return screen_sprites_; }
     const std::vector<HudBlit>& hud_blits() const { return hud_blits_; }
     bool white_flash() const { return white_flash_; }  // screen_flash_white_think: DAC all white
+    // clock_seconds 0x937cc (game_clock_update 0x30888: 18 ticks of 19 Hz = 36 frames at 38 Hz), 0..59.
+    int clock_seconds() const { return (frame_count_ / 36) % 60; }
     int count_projectiles() const;  // slots 30..47 in use
     // The mission kill counter (word 0x9390c): kill_count_dec 0x20f44 lowers
     // it for objects with +0x70 set.

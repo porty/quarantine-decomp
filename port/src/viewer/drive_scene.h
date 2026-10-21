@@ -6,8 +6,7 @@
 // the front machine gun, F1/F2/F3 look left/ahead/right, M the overview map,
 // E drops the passenger (or throws the package), T the next gang member.
 // P pauses, Esc asks for the options menu. 1-6 switch city (a debug
-// convenience, only with debug keys on). B is a port convenience until the
-// shops exist: it buys the next weapon.
+// convenience, only with debug keys on).
 //
 // player_state (word 0x9393a, driving_spec §0): 0 waits for a key under the
 // welcome overlay (the world runs on), 1 plays the intro camera, 2 drives,
@@ -107,9 +106,6 @@ public:
     // The game's inventory (it survives city changes).
     Inventory& inventory() { return objects_->weapons().inv; }
     const Economy& economy() const { return economy_; }
-    // Buys the next weapon in shop order (slot 0 L1 .. slot 4 L2, then the
-    // special types): the B key.
-    void give_next_weapon();
     int games_over() const { return games_over_; }
     // What driving into an exit-bay door does (tests).
     void open_exit_terminal();
@@ -124,6 +120,7 @@ private:
     void close_map();
     void close_terminal();
     void load_level(int city);
+    Player::Stock new_game_stock() const;
     void enter_scity();         // enter_scity 0x2c750
     void leave_scity();         // leave_scity 0x2c854 / play_ending
     void raise(DriveRequest r);
@@ -157,7 +154,7 @@ private:
     // while held until a consumer clears them, cleared on release.
     bool ctrl_latch_ = false, ctrl_pressed_ = false, ctrl_prev_ = false;
     bool alt_latch_ = false, alt_pressed_ = false, alt_prev_ = false;
-    int give_index_ = 0;
+    bool battery_white_ = false;  // hud_draw_battery: this frame's digits white
     int look_ = 0;
     int lift_frames_ = 0;       // frames in the SCITY exit lift (blockanim_scity_exit_lift 0x3fce0)
     int overlay_ = 0;           // overlay_message_id 0x9392a: 1/3 welcome (state 0), 2 game over

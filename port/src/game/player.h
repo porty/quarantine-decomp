@@ -79,6 +79,41 @@ public:
     void place_tunnel(int cell_x, int cell_y);
 
     void set_nitro_count(int n) { nitro_count_ = n; }
+    void set_hull(int h) { hull_ = h; }
+    // A general repair of q percent (bay_shop_select, repair category 0): hull += 4q.
+    void repair(int pct) { hull_ += 4 * pct; }
+
+    // The battery: repair-shop item 1 (frontend_spec §5, driving_spec §6.5,
+    // cockpit_hud_spec §3.4). Kept in the original's units so a save maps
+    // them 1:1: type = word 0x92590 (0 none, 1 dry cells, 2 alkaline,
+    // 3 ni-cad), charge = word 0x92594, the HUD's flash counter = word
+    // 0x88a68, the hazard counter = word 0x88c3c (a frame counter while
+    // the battery is flat, otherwise the clock second of the last change).
+    // Capacities are word 0x9156c + 8*type, i.e. GAME.ENC repair record
+    // 2 + type (index 0: record 2, capacity 0).
+    void set_battery_capacities(const std::array<int, 4>& caps) { battery_caps_ = caps; }
+    int battery_type() const { return battery_type_; }
+    int battery_charge() const { return battery_charge_; }
+    int battery_capacity() const { return battery_caps_[static_cast<size_t>(battery_type_ & 3)]; }
+    void set_battery(int type, int charge) { battery_type_ = type; battery_charge_ = charge; }
+    // bay_sequence 0x10df4: entering a shop fills a fitted battery for free.
+    void recharge_battery() { if (battery_type_ != 0) battery_charge_ = battery_capacity(); }
+    int battery_flash_counter() const { return battery_flash_ctr_; }
+    int hazard_counter() const { return hazard_ctr_; }
+    void set_battery_counters(int flash, int hazard) { battery_flash_ctr_ = flash; hazard_ctr_ = hazard; }
+    // reset_level_state 0x326a8: flash counter 0, hazard counter = clock_seconds.
+    void reset_level_counters(int clock_seconds) { battery_flash_ctr_ = 0; hazard_ctr_ = clock_seconds; }
+    // hud_draw_battery 0x2f738's test, once per frame from hud_update: true
+    // when this frame's digits are white (base 160); it resets the counter.
+    bool battery_hud_frame();
+
+    // reset_player_inventory 0x3297c's cab items, carried across level loads
+    // (the original keeps these globals for the whole game).
+    struct Stock {
+        int hull = 400, armour_level = 0, armour = 0, nitro = 0, battery_type = 1, battery_charge = 0;
+    };
+    Stock stock() const;
+    void set_stock(const Stock& s);
     // player_cam_script 0x31604 writes cam.z directly (the intro camera).
     void set_cam_z(int z) { cam_z_ = z; }
     int fps_mul1() const { return fps_mul(1); }  // fps_mul_table[1] (word 0x8f792)
@@ -133,6 +168,11 @@ private:
 
     int hull_ = 400, armour_ = 0, armour_level_ = 0;  // reset_player_inventory: hull 400 (= 100%)
     int nitro_count_ = 0, nitro_timer_ = 0;
+    int battery_type_ = 1, battery_charge_ = 0;            // words 0x92590 / 0x92594
+    int battery_flash_ctr_ = 0, hazard_ctr_ = 0;           // words 0x88a68 / 0x88c3c
+    std::array<int, 4> battery_caps_{};                    // word 0x9156c + 8*type
+    int own_frames_ = 0;  // the clock when stepped without an object system (tests)
+    void hazard_damage(int clock_seconds);
     DoorEvent door_ = DoorEvent::None;
     std::vector<int> sounds_;
 };

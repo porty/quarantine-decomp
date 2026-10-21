@@ -41,23 +41,11 @@ DriveScene::DriveScene(const GameData& data, int city)
     player_->spawn(static_cast<int>(start.x), static_cast<int>(start.y), static_cast<int>(start.heading * 16));
 }
 
-void DriveScene::give_next_weapon() {
-    // The shop order: slots 0..4 by level, then the special's types 2 and 3.
-    static constexpr int kItems[][2] = {{0, 0}, {0, 1}, {0, 2}, {0, 3}, {1, 0}, {1, 1}, {1, 2}, {1, 3}, {2, 0}, {2, 1},
-                                        {2, 2}, {2, 3}, {3, 0}, {3, 1}, {3, 2}, {3, 3}, {4, 0}, {4, 1}, {5, 1}, {5, 2}};
-    const auto& it = kItems[give_index_++ % 20];
-    Inventory& inv = objects_->weapons().inv;
-    inv.buy(economy_, it[0], it[1]);
-    static const char* kSlotNames[6] = {"ROOF", "HOOD", "MISSILE", "MINE", "REAR", "FRONT MG"};
-    char buf[64];
-    std::snprintf(buf, sizeof buf, "%s L%d", kSlotNames[it[0]], it[1] + 1);
-    status_ = buf;
-}
-
 // The level's data and actors (load_level, level_start 0x2b704). The cab is
 // placed by the caller.
 void DriveScene::load_level(int city) {
     if (objects_) inventory_ = objects_->weapons().inv;
+    const Player::Stock stock = player_ ? player_->stock() : new_game_stock();
     fares_->attach(nullptr, nullptr, nullptr);
     player_.reset();
     objects_.reset();
@@ -70,13 +58,24 @@ void DriveScene::load_level(int city) {
     objects_->set_economy(economy_);
     objects_->weapons().inv = inventory_;
     player_ = std::make_unique<Player>(*level_);
-    player_->set_nitro_count(3);  // PLACEHOLDER until the shops are ported
+    player_->set_stock(stock);  // hull, armour, nitro and battery survive the level change
+    player_->set_battery_capacities({economy_.repairs[2].capacity, economy_.repairs[3].capacity,
+                                     economy_.repairs[4].capacity, economy_.repairs[5].capacity});
     fares_->attach(level_.get(), objects_.get(), player_.get());
     if (city < 5) fares_->level_start();
     apply_porthole();
     accumulator_ = 0;
     lift_frames_ = 0;
     status_.clear();
+}
+
+// reset_player_inventory 0x3297c: hull 400, no armour, no nitro, dry cells
+// (battery type 1) charged to their capacity (word 0x91574).
+Player::Stock DriveScene::new_game_stock() const {
+    Player::Stock s;
+    s.battery_type = 1;
+    s.battery_charge = economy_.repairs[3].capacity;
+    return s;
 }
 
 void DriveScene::load_city(int city) {
@@ -97,9 +96,9 @@ void DriveScene::new_game(int zone) {
     if (objects_) objects_->weapons().inv = inventory_;
     map_.reset();
     terminal_.reset();
+    if (player_) player_->set_stock(new_game_stock());
     enter_zone(zone);
     overlay_ = 1;  // level_start: 0x864e4 == 0 -> "WELCOME TO QUARANTINE"
-    player_->set_armour(0, 0);
 }
 
 // leave_scity's level restart and a new game: the zone's level, the cab at
@@ -236,7 +235,6 @@ void DriveScene::key_down(Key key) {
         case Key::Tab: nitro_latch_ = true; break;
         case Key::Ctrl: ctrl_pressed_ = true; break;
         case Key::Alt: alt_pressed_ = true; break;
-        case Key::B: give_next_weapon(); break;
         case Key::Z: jump_latch_ = true; break;
         case Key::E: eject_latch_ = true; break;
         case Key::M: map_latch_ = true; break;
@@ -287,6 +285,7 @@ void DriveScene::step_frame(const DriveInput& in) {
     objects_->end_frame();
     const CabState cab = player_->cab_state();
     fares_->hud_frame(cab, !cab.anim_tick);
+    battery_white_ = player_->battery_hud_frame();  // hud_draw_battery's flash test
     ++frames_;
     const int seconds = frames_ / static_cast<int>(Player::kStepHz);
     if (seconds != game_.game_seconds) {
@@ -495,6 +494,8 @@ void DriveScene::render(Indexed8& screen, Palette& palette) {
     hud.view_heading16 = player_->view_heading16();
     hud.armour = player_->armour();
     hud.armour_type = player_->armour_level();
+    hud.battery = player_->battery_charge();
+    hud.battery_white = battery_white_;
     hud.radar_blips = objects_->radar_blips(player_->cab_state());
     const WeaponState& w = objects_->weapons();
     hud.weapon_slot = w.inv.current;

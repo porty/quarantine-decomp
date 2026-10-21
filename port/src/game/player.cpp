@@ -164,12 +164,8 @@ void Player::step(const DriveInput& in, WeaponKeys& keys, const std::vector<Obje
     if (view_heading_ > 0x1670) view_heading_ -= 0x1680;
     if (view_heading_ < 0) view_heading_ += 0x1680;
 
-    // Hazard cells (COLLDAT 14/15) without protection: 1 damage every fps_mul(4)+1 frames.
-    int road = level_.road_type[static_cast<size_t>(level_.map.at(cam_x_ >> 9, cam_y_ >> 9).block())];
-    static int hazard_counter = 0;
-    if (road == 14 || road == 15) {
-        if (--hazard_counter < 0) { take_damage(1); hazard_counter = fps_mul(4); }
-    }
+    ++own_frames_;
+    hazard_damage(objects ? objects->clock_seconds() : (own_frames_ / 36) % 60);
 
     // game_key_commands 0x2cb64: Alt, Space and Ctrl (weapons), nitro (Tab) and jump (Z)
     if (objects) objects->game_key_commands(keys, cab_state());
@@ -422,6 +418,59 @@ void Player::bump_update() {
             bump_counter_ = fps_div(1);
         }
     }
+}
+
+// player_hazard_damage 0x32114 (driving_spec §6.5): on COLLDAT types 14/15
+// the battery drains one unit per clock second; when it is flat the cab
+// takes 1 damage every fps_mul(4)+1 frames. Elsewhere a fitted battery
+// recharges one unit per clock second (two on block 0x71) up to its
+// capacity. Sound 0x27 with every drain and every damage.
+void Player::hazard_damage(int clock_seconds) {
+    const int block = level_.map.at(cam_x_ >> 9, cam_y_ >> 9).block();  // cur_block_id 0x937b0
+    const int road = level_.road_type[static_cast<size_t>(block)];      // cur_road_type 0x937be
+    if (road != 14 && road != 15) {
+        battery_flash_ctr_ = 0;
+        if (battery_type_ == 0) return;
+        const int cap = battery_capacity();
+        if (battery_charge_ >= cap || hazard_ctr_ == clock_seconds) return;
+        hazard_ctr_ = clock_seconds;
+        battery_charge_ += block == 0x71 ? 2 : 1;
+        if (battery_charge_ > cap) battery_charge_ = cap;
+        return;
+    }
+    battery_flash_ctr_ = s16(battery_flash_ctr_ + 1);
+    if (battery_charge_ == 0) {
+        hazard_ctr_ = s16(hazard_ctr_ + 1);
+        if (hazard_ctr_ <= fps_mul(4)) return;
+        take_damage(1);
+        hazard_ctr_ = 0;  // (= the charge, which is 0)
+    } else {
+        if (hazard_ctr_ == clock_seconds) return;
+        hazard_ctr_ = clock_seconds;
+        if (--battery_charge_ == 0) hazard_ctr_ = 0;
+    }
+    sounds_.push_back(0x27);
+}
+
+bool Player::battery_hud_frame() {
+    if (battery_flash_ctr_ != 0 && fps_mul(1) < battery_flash_ctr_) {
+        battery_flash_ctr_ = 0;
+        return true;
+    }
+    return false;
+}
+
+Player::Stock Player::stock() const {
+    return {hull_, armour_level_, armour_, nitro_count_, battery_type_, battery_charge_};
+}
+
+void Player::set_stock(const Stock& s) {
+    hull_ = s.hull;
+    armour_level_ = s.armour_level;
+    armour_ = s.armour;
+    nitro_count_ = s.nitro;
+    battery_type_ = s.battery_type;
+    battery_charge_ = s.battery_charge;
 }
 
 // player_terrain_effects 0x26514: camera lag and bay doors.

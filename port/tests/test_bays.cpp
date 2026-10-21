@@ -6,6 +6,7 @@
 #include "assets/img.h"
 #include "assets/kpg.h"
 #include "test.h"
+#include "viewer/drive_scene.h"
 
 namespace {
 
@@ -96,4 +97,76 @@ TEST("game: KPG door animations match the Python decoder and end on their IMG") 
         CHECK(frames.back().px == end.pixels.px);
         CHECK(frames[0].px == base.pixels.px);
     }
+}
+
+namespace {
+
+// A street-level hazard cell (COLLDAT 14/15) in any zone: {city, x, y}.
+bool find_hazard(const q::GameData& data, int& city, int& cx, int& cy) {
+    for (city = 0; city < 5; ++city) {
+        auto lv = q::Level::load(data, city);
+        for (cy = 1; cy + 1 < lv.map.height; ++cy)
+            for (cx = 1; cx + 1 < lv.map.width; ++cx) {
+                const int b = lv.map.at(cx, cy).block();
+                const int t = lv.road_type[static_cast<size_t>(b)];
+                if (b != 0 && (t == 14 || t == 15)) return true;
+            }
+    }
+    return false;
+}
+
+}  // namespace
+
+TEST("game: battery: a new game has dry cells at full charge") {
+    auto data = open_data();
+    q::DriveScene s(data, 0);
+    s.new_game(1);
+    CHECK_EQ(s.player().battery_type(), 1);
+    CHECK_EQ(s.player().battery_charge(), s.economy().repairs[3].capacity);
+    CHECK_EQ(s.player().battery_capacity(), 30);
+    CHECK_EQ(s.player().nitro_count(), 0);  // no placeholder nitro
+    s.player().set_battery(3, 5);
+    CHECK_EQ(s.player().battery_capacity(), 90);
+    s.player().recharge_battery();
+    CHECK_EQ(s.player().battery_charge(), 90);
+}
+
+TEST("game: battery drains in hazard cells, then the hull takes the damage") {
+    auto data = open_data();
+    int city = 0, cx = 0, cy = 0;
+    if (!find_hazard(data, city, cx, cy)) SKIP("no hazard cell");
+    q::DriveScene s(data, city);
+    q::Player& p = s.player();
+    p.spawn(cx * 512 + 256, cy * 512 + 256, 0);
+    p.set_battery(1, 3);
+    q::DriveInput none;
+    // One unit per clock second (36 frames); none in second 0, which the
+    // level start stored in the hazard counter.
+    int frames = 0;
+    while (p.battery_charge() > 0 && frames < 36 * 6) {
+        s.simulate(none, 1);
+        ++frames;
+    }
+    CHECK_EQ(p.battery_charge(), 0);
+    CHECK(frames > 36 * 3 - 2 && frames <= 36 * 4);
+    CHECK_EQ(p.hull(), 400);
+    s.simulate(none, 70);  // flat now: 1 damage every fps_mul(4)+1 = 10 frames
+    CHECK_EQ(p.battery_charge(), 0);
+    CHECK_EQ(400 - p.hull(), 7);
+}
+
+TEST("game: battery recharges off hazard cells up to its capacity") {
+    auto data = open_data();
+    q::DriveScene s(data, 0);
+    q::Player& p = s.player();
+    p.set_battery(1, 10);
+    q::DriveInput none;
+    s.simulate(none, 36 * 5);
+    CHECK(p.battery_charge() >= 13 && p.battery_charge() <= 15);
+    p.set_battery(1, 29);
+    s.simulate(none, 36 * 5);
+    CHECK_EQ(p.battery_charge(), 30);
+    p.set_battery(0, 0);  // no battery: nothing recharges
+    s.simulate(none, 36 * 3);
+    CHECK_EQ(p.battery_charge(), 0);
 }

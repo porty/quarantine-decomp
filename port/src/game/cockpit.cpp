@@ -177,10 +177,11 @@ void Cockpit::draw_cockpit_gauges(const HudState& hud) {
     put(canvas_, cabfont_, 34 + (v % 100) / 10, 186, 144, false);
     put(canvas_, cabfont_, 34 + v % 10, 194, 144, false);
 
-    // Battery (126,142): red digits.
+    // Battery (126,142): red digits, white (base 160) on a hazard flash frame (§3.4).
+    const int bb = hud.battery_white ? 160 : 23;
     int b = std::clamp(hud.battery, 0, 99);
-    put(canvas_, cabfont_, 23 + b / 10, 126, 142, false);
-    put(canvas_, cabfont_, 23 + b % 10, 134, 142, false);
+    put(canvas_, cabfont_, bb + b / 10, 126, 142, false);
+    put(canvas_, cabfont_, bb + b % 10, 134, 142, false);
 
     // Weapon icon (76,18) and ammo (104,11).
     int w = hud.weapon_slot;
