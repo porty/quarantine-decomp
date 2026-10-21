@@ -28,6 +28,7 @@ add_library(quar_engine STATIC
   src/assets/fli.cpp
   src/assets/game_data.cpp
   src/assets/img.cpp
+  src/assets/kpg.cpp
   src/assets/lzss.cpp
   src/assets/spr.cpp
   src/assets/voc.cpp
@@ -124,6 +125,7 @@ if(QUAR_BUILD_TESTS AND NOT EMSCRIPTEN)
     tests/test_spr.cpp
     tests/test_game_files.cpp
     tests/test_frontend.cpp
+    tests/test_bays.cpp
   )
   target_link_libraries(quar_tests PRIVATE quar_engine)
   target_compile_options(quar_tests PRIVATE ${QUAR_WARNINGS})
