@@ -581,7 +581,323 @@ The WAIT screen ("PLEASE WAIT", WAIT.IMG) is visible for its fade-in, the loadin
 ---------------------------------------------------------------------------------------------------
 ## 5. Bays and shops
 
-(section pending)
+### 5.1 Entry from driving, and what 0x1101c is
+
+- **Trigger.** `player_terrain_effects` 0x26514 (`driving_spec.md` §6.1) matches the wall the cab hits against
+  `bay_door_tables[zone]` 0x8625c and stores the entry's type in word 0x93802. Types 10..14 teleport, type 4
+  sets `screen_request` = 3 (exit terminal, `fares_missions_spec.md` §4.2), any other type sets
+  `screen_request` = 1. The shipped door tables contain only types 1 (repair), 3 (Weapon King) and 4.
+- **Main loop.** `game_main` case 1: `target_label_drawn = 0xffff`, `sound_engine_stop`, `bay_sequence()`,
+  `sound_engine_loop`. CD music keeps playing.
+- **0x1101c is not a function.** It is the `jmp 0x11023` inside `bay_sequence` right after
+  `call bay_weaponking_screen` (0x11017). The entry point is **`bay_sequence` 0x10df4** (to 0x11223). The
+  comment "bay_sequence 0x1101c" in `port/src/viewer/drive_scene.cpp` (`after_frame`) should cite 0x10df4.
+- **Bay type.** `bay_sequence` copies word 0x93802 to the shop type, word 0x83c34: 2 calls
+  `overview_map_screen(1)` right after the opening door animation and returns (no closing animation, no
+  restore; dead code, no door has type 2); 3 is the Weapon King; anything else (in practice 1) the repairman.
+
+### 5.2 `bay_sequence` 0x10df4, step by step
+
+**Door in:**
+1. `pal_fade_out(game palette)`, `ModeX_DisableSplitHUD`.
+2. `load_img("bays0001.img", offscreen, screen palette)`; `blit_screenbuf_to_backpage` (all three pages).
+3. `pal_fade_in(screen palette)`.
+4. `sound_play(0x11)` (BAYARM.VOC).
+5. `play_kpg("bays.kpg", offscreen, speed 15)` (`images.md` §3, three-page ring): 32 deltas, each followed by
+   4 retraces, ≈ 1.9 s, not skippable (`play_kpg` 0x24f3c never reads the keyboard). The last frame equals
+   BAYS0033.IMG.
+
+**Bay type 2:** `overview_map_screen(1)`, return.
+
+**Shop set-up:**
+1. If `battery_type` (word 0x92590) ≠ 0: `battery_charge` (word 0x92594) = capacity of that battery (word
+   0x9156c + 8·type = capacity field of repair record 3 + type − 1). **Entering either shop recharges the
+   battery for free.**
+2. `pal_fade_out(screen palette)`; `kbd_arrows_autorepeat_off` 0x2ca24 (a held arrow is not re-latched).
+3. Clear the shop variables (§5.4).
+4. Load the sprites with `spr_load_raw_into` (all planar) into pools borrowed from the game (the scratch
+   buffer 0x93340, the floor textures `floor_tex_base`, the pools at 0x93344 and 0x9331c):
+
+| bank pointer | file |
+|---|---|
+| 0x9339c | CWICON1.SPR |
+| 0x8e738 | INAMES.SPR |
+| 0x933a4 | CWICON2.SPR |
+| 0x933a0 | RICONS.SPR (repair) or CWICON3.SPR (Weapon King) |
+| 0x8f5e8 / 0x8f5ec / 0x8f5f0 / 0x8f5f4 | BFONT1 / BFONT2 / BFONT3 / BFONT4 |
+| 0x933a8 | CWICON4.SPR |
+
+5. Draw the shop: type 3 `bay_weaponking_screen` 0x11224 (WEAPKING.IMG), otherwise `bay_repairman_screen`
+   0x11284 (REPAIRMA.IMG). Both load the image with its palette into the screen palette and blit it to the
+   three pages, set palette entry 0 to black (`dac_black_entry`), dim every highlight record (§5.3), light the
+   current category, and draw the item panel and the list.
+6. `load_bstock_enc` 0x12bb4 (§5.8).
+7. Weapon King only: if `weapon_table[0].level` ≥ 1 and stock[0][level − 1] is set, slot = level − 1, else 0.
+8. DAC-write flag 0x8e76a = 1: from now on `pal_copy_entry` 0x34e94 also writes the DAC (before, it only edits
+   the RAM palette).
+9. `bay_shop_draw`, `shop_draw_button_bar`, `ModeX_PageFlip`, `pal_fade_in(screen palette)`.
+
+**Shop loop** (70 Hz):
+```
+running (0x8e776) = 1
+while running: bay_shop_frame(); shop_draw_button_bar(); wait_vretrace(); ModeX_PageFlip()
+```
+
+**Door out:** `pal_fade_out(screen palette)`, `ModeX_DisableSplitHUD`; BAYS0033.IMG to the three pages;
+`pal_fade_in`; `sound_play(0x11)`; `play_kpg("bayr.kpg", speed 15)` (last frame equals BAYS0001);
+`pal_fade_out`.
+
+**Restore:**
+1. `load_weapon_sprites` 0x2c484 (the cockpit OW overlays: the weapons may have changed).
+2. `screen_request` = 0; `kbd_arrows_autorepeat_on` 0x2c9e4.
+3. `load_floor_img` 0x2b81c (the floor textures served as a sprite pool).
+4. KEMOMAP1.ZZZ palette into the screen palette; clear offscreen and blit it.
+5. Passenger aboard (0x88c4c): `boda_draw` 0x44ee0 at offscreen + 10000, `build_passenger_portrait` (the
+   porthole portrait's pool was overwritten). **This is the only BODA use in the bay; the shop screens draw
+   no BODA sprites.**
+6. `load_cab_screen` 0x2b9a4, `load_passenger_sprites`, `cockpit_draw_porthole`.
+7. `hud_reset_caches` 0x2f0b0, `hud_reset_target_caches` 0x2f1c4 (every gauge redraws).
+8. If `target_kind` (0x937c0) ≠ 2: `target_kind` = 0 (a repair/weapon/exit target picked on the map is
+   dropped; a job target is kept).
+9. `ldoor_restore_from_mirror`.
+10. Clear the fps sample slot and the tick window 0x937d4: the bay time counts neither in the fps measurement
+    nor in `game_seconds` (unlike pause, B5).
+11. `render_three_frames(0, 0)`, `ModeX_ReenableSplitHUD`, `pal_fade_in(game palette)`.
+
+### 5.3 Screen layout
+
+Coordinates are top-left (x, y). All dynamic parts are opaque `mx_blit` 0x234bc onto the back page
+(args x, `frame<<8 | y`, page, bank) and are redrawn every frame. BFONT glyphs advance 4 px; the shop never
+looks up glyph widths. (Checked by compositing a mock-up from the decoded assets.)
+
+| part | where | source |
+|---|---|---|
+| background | full screen | WEAPKING.IMG or REPAIRMA.IMG (identical palettes) |
+| panel clear | (16,127), 60×54 | BFONT4 frame 88, first thing in `bay_shop_frame` |
+| item icon | (31,131), 84×37 | table 0x83f48 (Weapon King) or 0x84078 / 0x840e8 (repair), §5.6 |
+| description | (131,132), 5 lines | `shop_draw_description` 0x3d64c |
+| price | 5 digits at x = 84, 90, 96, 102, 108; y = 170 | BFONT4 frame 59 + digit (4×7), drawn inside `shop_compute_price`; the '$' is in the background |
+| quantity (quantity mode) | 3 digits at x = 28, 34, 40; y = 170 | `shop_draw_quantity` 0x3d720, BFONT4 59 + digit |
+| quantity unit | (43,172) | INAMES frame (Weapon King 0x83f00[cat·6 + slot + 1]; repair 0x840ac[cat·4 + slot]); repair category 0 shows BFONT4 frame 69 '%' at (46,170) |
+| money | 5 digits at x = 174..198 step 6; y = 90 | BFONT4 59 + digit, word 0x93926 |
+| "DAMAGE" % | 3 digits at x = 221, 225, 229; y = 78 | BFONT1 frame 16 + digit; value hull 0x93920 >> 2, i.e. the **condition**, not damage; in repair category 0 the quantity is added |
+| condition bar | 13 cells at x = 164 + 4i, y = 78 | BFONT4 4×4 cells (below) |
+| button bar | (135,113), 124×13 | BFONT4 frame from `shop_draw_button_bar` 0x12154 (below) |
+| weapon list | 6 rows, y = 52 + 10·cat | `shop_wk_draw_list` 0x11450 |
+| repair list | 3 rows, y = 72, 82, 92 | `shop_rep_draw_list` 0x11d38 |
+
+**Condition bar** (`bay_shop_draw` 0x118a4): each cell is 8 %, a quarter cell 2 %. Clear all 13 cells with
+frame 70; v = hull >> 2; v/8 full cells (frame 74), then one partial cell (frame 70 + (v%8)/2) if non-zero.
+Repair category 0 with quantity q ≥ 2 also shows the pending repair: a partial cell is first topped up with
+a mixed cell from frames 80..85 (0x11b9c..0x11c87, using 2, 4 or 6 % of q), the rest as full pending cells
+(frame 79) and a pending partial cell (frame 75 + quarter).
+
+**Button bar** (`shop_draw_button_bar` 0x12154), first match wins:
+
+| condition | frame | bar |
+|---|---|---|
+| purchase flash running | 92 | blank |
+| confirming | 87 | YES ↵ / NO Esc |
+| repair category 0 | 90 | FIX % ←→ / BUY / EXIT |
+| quantity flag set | 91 | ADD ←→ / BUY / BACK Esc |
+| Weapon King: selected item is the owned one; repair: category 3 | 89 | CYCLE / AMMO / EXIT |
+| otherwise | 86 | CYCLE ←→ / BUY ↵ / EXIT Esc |
+
+**Text** (`bfont_draw_text` 0x3d584): `#` starts a new line (y += 7, x back to the start); every other
+character is frame `half·59 + (ch − 0x20)` of bank BFONT(1 + bank), then x += 4. Style per category: Weapon
+King table 0x89e6c = [1,3,4,5,6,2], repair table 0x89e7c = [0,3,4,1]; style s → (half, bank) through 0x89e50:
+s0 (0,0), s1 (1,0), s2 (0,1), s3 (1,1), s4 (0,2), s5 (1,2), s6 (0,3), s7 (1,3). `shop_draw_description` first
+draws the blank string at 0x800d4 (5 lines of spaces), then the description, both from (131,132). The exit
+terminal's text uses the same routine.
+
+**Weapon King list** (`shop_wk_draw_list` 0x11450), for category c = 0..5 with owned level L =
+`weapon_table[c].level`: name at (22, y) = INAMES frame 0x83eb8[c·6 + L] ("NONE" or the weapon); if L = 0
+INAMES frame 42 (blank) at (78, y); otherwise the unit label INAMES 0x83f00[c·6 + L] at (78, y) and the ammo
+count as 3 digits at x = 69, 73, 77 (`shop_draw_count` 0x3d7e4, category font, digit frames 16 + d).
+
+**Repair list** (`shop_rep_draw_list` 0x11d38), INAMES frames, counts with `shop_draw_count` at x = 69..77:
+
+| row | y | not owned | owned: name at (22,y) | unit at (68,y) | count |
+|---|---|---|---|---|---|
+| battery | 72 | 0 at (22,y), 43 at (68,y) | type T: 0x84048[T] (1, 2, 3) | 12 | `battery_charge` |
+| armour | 82 | 4 at (22,y) | type T: 0x84058[T] (8, 9, 10) | 44 | armour points 0x9259c |
+| nitro | 92 | (always shown) | 5 | 7 | nitro count 0x925a4 |
+
+**Highlights by palette.** Selection is shown by recolouring palette entries. Records are 8 bytes at 0x83df0
+(Weapon King, 13 records, ended by a 0 word) and 0x83e60 (repair, 10 records): {source colour, destination
+entries...}. `shop_wk_highlight_on` 0x10c44 / `shop_rep_highlight_on` 0x10d38 copy the source colour into
+each destination entry; `shop_wk_highlight_off` 0x10cd0 / `shop_rep_highlight_off` 0x10d78 copy colour 0x74
+(10,10,10) into them.
+
+| records | destination entries | what they colour |
+|---|---|---|
+| Weapon King category c (0..5) | f0+c, f7+c, fd | the category's tab wire, the list rows' wires, the info-panel border |
+| Weapon King record 6 | f6 (AMMO tab) | never lit (only dimmed in 0x10b60; the ammo-mode branch in 0x10c44 is dead) |
+| repair category c (0..3) | f0+c, fd | the category's tab wire and the info-panel border |
+| records 7, 8, 9 (always from the Weapon King table, in both shops) | 7 → fe, 8 → ff, 9 → df | fe and ff occur in no image or sprite, so 7 and 8 change nothing visible; df is the frame round the car picture |
+
+Source colours of the six Weapon King categories: c0, d0, e8, 01, 80, 90. After a purchase record 9 is lit
+(grey 51,51,51) and the 20-frame flash timer 0x8e762 starts; when it runs out `bay_shop_frame` dims it again.
+
+### 5.4 Shop state
+
+| address | meaning |
+|---|---|
+| word 0x83c34 | shop type |
+| word 0x8e76e | category |
+| word 0x8e75e | slot (item within the category) |
+| word 0x8e76c | price shown, recomputed every frame |
+| word 0x83c36 | quantity q |
+| word 0x83c38 | quantity flag (selects the ADD/BACK bar and the Enter path) |
+| word 0x8e766 | ammo/quantity mode (alternative icon and description, Left/Right behaviour) |
+| word 0x8e778 | confirming (YES/NO) |
+| word 0x8e762 | purchase flash timer |
+| word 0x8e776 | loop running |
+| 0x8e748 / 0x8e74a / 0x84118 | Left/Right repeat acceleration (§5.7) |
+
+- **Weapon King:** 6 categories = the port's `Inventory` slots; F1..F6 select 0 CANNON (roof), 1 FIRE (hood),
+  2 MISSLE (spelled so on the tab), 3 MINES, 4 BUMPER (rear), 5 STANDARD (front MG). Up to 5 items per
+  category; GAME.ENC weapon record = cat·5 + slot. The F7 "AMMO" tab is only a label (scancode 0x41 is never
+  read). Item 4 is never stocked; category 4 has 2 real items; category 5 item 3 is a dummy (CWICON3 frames
+  12/13 do not exist) and is never stocked.
+- **Repairman:** 4 categories, F1..F4: 0 REPAIR, 1 BATTERY (3 types), 2 ARMOUR (3 types), 3 NITRO (1 item).
+  GAME.ENC repair record = cat·3 + slot.
+
+### 5.5 Frame and input
+
+**`bay_shop_frame` 0x112e4:** if the flash timer runs, decrement it (dim record 9 at 0) and **skip input**;
+otherwise `bay_shop_input`. Then draw: panel clear, item panel and list (Weapon King `shop_wk_draw_item`
+0x11548 + 0x11450; repair `shop_rep_draw_item` 0x11e90 + 0x11d38), then `bay_shop_draw` (money, condition
+bar).
+
+**`bay_shop_input` 0x1135c** (key latches by scancode at 0x91458; `joy_poll_buttons_menu` feeds them):
+1. If not confirming: Weapon King F1..F6 (`shop_wk_fkeys` 0x12224, scancodes 0x3b..0x40) work even in ammo
+   mode; Up/Down (`shop_updown_keys` 0x12264) only when not in ammo mode. Repairman: Up/Down only when not
+   in quantity mode; F1..F4 (`shop_rep_fkeys` 0x1236c) always. Up/Down move the category by one, no wrap;
+   each latch is consumed (one step per press).
+2. **Esc:** if neither in ammo mode nor confirming: leave the shop. Otherwise cancel: dim records 7 and 8;
+   clear q, confirming, the quantity flag and ammo mode (Esc while confirming also leaves quantity mode).
+3. **Enter or Space** (only if Esc was not pressed): `bay_shop_select`.
+4. Ammo/quantity mode: `shop_quantity_keys` 0x123e8. Otherwise `shop_item_cycle_keys` 0x126f0 (only when not
+   confirming): Left `shop_prev_stocked` 0x127d8, Right `shop_next_stocked` 0x12768 (up to slot 4); both skip
+   unstocked slots, never wrap, do nothing at the ends; a move plays sound 5.
+
+**Category change.** `shop_wk_select_category` 0x10b60: click (5); dim the old category and record 6; light
+the new one; slot = owned level − 1, or 0 if not owned (stock is not checked); ammo mode = 0; q = 0. The
+repair version is inline in 0x12264/0x1236c: click, dim old, light new, slot = 0, quantity flag = 0, q = 0.
+
+### 5.6 Prices (`shop_compute_price` 0x1166c), selection and purchase
+
+**Economy fields** (`port/src/assets/economy.h`):
+
+| original | port |
+|---|---|
+| `weapon_records` 0x925b0 + 8i {price, damage, max_ammo, ammo_price} | `Economy::weapons[i]`, i = cat·5 + slot |
+| repair records 0x91558 + 8i {price, unused, capacity, unit_price} | `Economy::repairs[i]`, i = cat·3 + slot |
+| repair record 0 `unit_price` | $ per % of a general repair |
+
+For weapon category 5 `ammo_price` is rounds per $1.
+
+| shop | case | price |
+|---|---|---|
+| Weapon King | normal | weapons[i].price |
+| Weapon King | ammo mode, category 5 | ceil(q / weapons[i].ammo_price) |
+| Weapon King | ammo mode, other categories | q · weapons[i].ammo_price |
+| repairman | category 0 | q · repairs[0].unit_price |
+| repairman | normal | repairs[i].price |
+| repairman | quantity mode (nitro) | q · repairs[i].unit_price |
+
+**Icons and descriptions** (description text is read from the exe; tables of string pointers):
+
+| shop | mode | icon | description |
+|---|---|---|---|
+| Weapon King | normal | record 0x83f48[i] = {item frame, ammo frame, bank pointer address} | 0x83ca4[i] |
+| Weapon King | ammo mode | the ammo frame of the same record | 0x83d1c[i] |
+| repairman | normal | RICONS 0x84078[i] = [7,7,7, 0,1,2, 3,4,5, 6,6,6] | 0x83d94[i] |
+| repairman | quantity mode | RICONS 0x840e8[i] | 0x83dc4[i] |
+
+**`bay_shop_select` 0x1284c:**
+1. **Quantity flag set, not confirming:** click (5). Price 0 → leave quantity mode (flag = 0, mode = 0).
+   Otherwise confirming = 1 (`shop_confirm_begin` 0x12aa8; record 7 lit). **No money check here**; it relies
+   on the quantity limits of §5.7.
+2. **Not confirming:** click (5).
+   - Weapon King, selected item is the owned one (`weapon_table[cat].level == slot + 1`): ammo mode (q = 0,
+     mode = 1, flag = 1).
+   - Repairman category 0 or 3: quantity mode, the same way.
+   - Otherwise if money (s16 0x93926) ≥ price: `shop_confirm_begin`; if not, only the click (no message).
+3. **Confirming:** money −= price; `sound_play(0xb)` (HAHAHA.VOC); apply:
+
+| shop | case | effect |
+|---|---|---|
+| Weapon King | normal | `shop_buy_weapon` 0x1200c: level[cat] = slot + 1, ammo[cat] = max_ammo; if cat ≠ 5 the current weapon (word 0x93884) = cat. Port: `Inventory::buy`. |
+| Weapon King | ammo mode | ammo[cat] += q |
+| repairman | category 0 | sound 0xb again (restarts the sample); hull 0x93920 += 4·q |
+| repairman | normal (battery, armour) | sound 0xb again; `shop_buy_repair_item` 0x12060: type (word 0x92588 + 8·cat) = slot + 1, amount (word 0x9258c + 8·cat) = repairs[i].capacity (battery: `battery_type`/`battery_charge`; armour: type 0x92598, points 0x9259c) |
+| repairman | quantity mode (nitro) | sound 0xb again; nitro count 0x925a4 += q |
+
+   Then dim records 7 and 8, light record 9, flash timer = 20, clear confirming, the quantity flag and ammo
+   mode.
+
+A weapon purchase replaces the category's current weapon (a lower level can be bought); batteries and armour
+can be bought again at full price to refill; buying a weapon fills its ammo.
+
+### 5.7 Quantity adjustment (`shop_quantity_keys` 0x123e8)
+
+Left (0x4b) and Right (0x4d) are read as **held** keys (the latch is not consumed).
+- **Right** adds a step of 1 (Weapon King category 5: `ammo_price` rounds).
+  - Weapon King: total = q + step + ammo[cat], limited to max_ammo by shrinking the step; if the new price ≤
+    money, q += step.
+  - Repairman: cap = 100 − hull/4 (category 0) or capacity − current amount; q + 1 is accepted only within
+    the cap and if its price ≤ money.
+- **Left:** if q > 0: q −= step, clamped at 0 (the category 5 step is read from record 25 + slot).
+- **Repeat:** while neither key is held: delay 0x8e748 = 10, countdown 0x8e74a = 0, counter 0x84118 = 0. A
+  press acts immediately; then the countdown is reloaded with 8, 6, 4, 2, 0, so about 21 frames pass before
+  the next step, then one step per frame (70/s). A step plays `sound_play(0x21)` (TING.VOC): always on the
+  first, every third step during the fast repeat.
+
+### 5.8 Stock (`load_bstock_enc` 0x12bb4)
+
+The game reads 1000 bytes from the 500-byte BSTOCK.ENC. Word zone·50 + cat·5 + slot (6 categories) → the
+Weapon King flags at 0x83c40; word zone·50 + 30 + cat·5 + slot (4 categories) → the repair flags at 0x83c7c;
+the zone is word 0x9391a.
+
+| zone | Weapon King, categories 0..5 (slots 0..4) | repair, categories 0..3 |
+|---|---|---|
+| 0 | 11100 11010 11010 10100 10000 11100 | 10000 11100 11000 10000 |
+| 1 | 10000 10000 10000 10100 10000 11000 | 10000 10000 10000 10000 |
+| 2 | 11000 10010 11000 10100 10000 11000 | 10000 11100 11000 10000 |
+| 3 | 11110 11110 11110 10110 11000 11100 | 10000 11100 11100 10000 |
+| 4 | 11110 11110 11110 11110 11000 11100 | 10000 11100 11100 10000 |
+
+Slot 0 is always stocked. The slot chosen on a category change can be an owned item this zone does not stock;
+that is how its ammo is bought. The port should read BSTOCK.ENC, not embed this table.
+
+### 5.9 Bugs and quirks
+
+- **BUG** (B7, buying on credit): `shop_wk_select_category` clears ammo mode and q but **not** the quantity
+  flag 0x83c38. F1..F6 while in ammo mode, then Enter, takes the quantity-flag branch with a non-zero item
+  price and goes straight to YES/NO without the money check; Enter again buys the weapon and money can go
+  negative (the 5-digit display then shows wrong frames). The port fixes it (clear the flag, or run the
+  money check), documents the deviation and tests it.
+- The AMMO (F7) tab is never lit; highlight records 7 and 8 have no visible effect.
+- The repairman plays HAHAHA twice per purchase (the second call restarts the sample).
+- The "DAMAGE" readout shows condition (hull %).
+
+### 5.10 Current port state
+
+- `DriveScene::after_frame` turns `DoorEvent::Repair` / `WeaponKing` into a two-second centre-screen place
+  name (`bay_message_`) and a "bay screens not ported yet" status: the TODO this replaces.
+- `Player` has `hull()` but no setter: repairs need `Player::repair(pct)` (hull += 4·q). `set_armour(level,
+  amount)` exists; nitro has `set_nitro_count` / `nitro_count`.
+- **The battery is not modelled:** `HudState::battery` exists but `Player` has no battery type or charge, and
+  the hazard code (`player.cpp`, `player_hazard_damage` 0x32114, `cockpit_hud_spec.md` §3.4) damages the hull
+  directly instead of draining the battery first. The shop needs `battery_type` / `battery_charge` and the
+  free recharge on entering a bay. A new game starts with dry cells (type 1, charge = repairs[3].capacity =
+  30), armour 0 and nitro 0 (`reset_player_inventory` 0x3297c).
+- Placeholders to remove: the B key (`give_next_weapon`) and `player_->set_nitro_count(3)` in
+  `DriveScene::load_level`.
+- KPG playback is missing (also the TODO in `exit_terminal.h`); one shared KPG player serves BAYS/BAYR and
+  BAYLINK/BAYLKREV.
 
 ---------------------------------------------------------------------------------------------------
 ## 6. Ending (`play_ending` 0x10918)

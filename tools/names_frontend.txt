@@ -6,3 +6,27 @@
 4779c save_menu_draw_prompts     # two centred ASKFONT prompt lines at y=170/180 (table 0x8ae58)
 47c0c text_input_width           # pixel width of text_input_buf[0..cursor) with the SAVEFONT advance table
 13344 text_input_clear           # text_input_buf = 40 spaces, cursor (word 0x8e73e) = 0
+# bays and shops (frontend_spec.md §5)
+10b60 shop_wk_select_category    # F-key/Up/Down: click, rehighlight, slot = owned level-1, ammo mode/q cleared (not 0x83c38: BUG)
+10c44 shop_wk_highlight_on       # palette record 0x83df0+8i: copy src colour into its entries
+10cd0 shop_wk_highlight_off      # same entries <- colour 0x74
+10d38 shop_rep_highlight_on      # palette record 0x83e60+8i
+10d78 shop_rep_highlight_off
+11450 shop_wk_draw_list          # 6 rows y=52+10c: INAMES name/unit, ammo digits
+11548 shop_wk_draw_item          # icon (31,131), price, description (131,132), ammo qty/unit
+11d38 shop_rep_draw_list         # battery/armour/nitro rows y=72/82/92
+11e90 shop_rep_draw_item
+12060 shop_buy_repair_item       # type[cat]=slot+1, amount[cat]=capacity
+12154 shop_draw_button_bar       # BFONT4 86..92 at (135,113)
+12224 shop_wk_fkeys              # F1..F6
+12264 shop_updown_keys           # Up/Down category, no wrap
+1236c shop_rep_fkeys             # F1..F4
+123e8 shop_quantity_keys         # held Left/Right adjust q, accelerating repeat, ting
+126f0 shop_item_cycle_keys       # Left/Right to prev/next stocked slot
+12768 shop_next_stocked
+127d8 shop_prev_stocked
+12aa8 shop_confirm_begin         # confirming=1, highlight 7
+3d584 bfont_draw_text            # BFONT 4px text, '#' newline +7 (also the exit terminal's text)
+3d64c shop_draw_description      # blank 0x800d4 then text at (131,132)
+3d720 shop_draw_quantity         # 3 digits (28..40,170)
+3d7e4 shop_draw_count            # 3 digits (69..77, row) in category font
