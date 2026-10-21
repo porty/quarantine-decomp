@@ -1,0 +1,8 @@
+# Front end: attract, menus, save/load UI, pause, game over, ending (notes/frontend_spec.md)
+49fd0 story_draw_glyph           # FONT.SPR glyph: ink 0x23 remaps the background through glow tables by row band
+471b4 load_menu_input            # load mode: Up/Down, Enter (empty slot -> msg 7, else Y/N confirm), Esc
+47308 save_menu_input            # save mode: Enter starts/ends description entry, Esc, text_input_edit(0,15)
+4756c save_menu_draw_slots       # bullets (SAVEFONT 0x76/0x77) at (12,45+23i), descriptions at (30,44+23i), cursor
+4779c save_menu_draw_prompts     # two centred ASKFONT prompt lines at y=170/180 (table 0x8ae58)
+47c0c text_input_width           # pixel width of text_input_buf[0..cursor) with the SAVEFONT advance table
+13344 text_input_clear           # text_input_buf = 40 spaces, cursor (word 0x8e73e) = 0
