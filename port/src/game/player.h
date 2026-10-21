@@ -114,6 +114,31 @@ public:
     };
     Stock stock() const;
     void set_stock(const Stock& s);
+    // The cab's globals a save holds (save_format_spec §1, blocks 1..14,
+    // 55, 59..68, 84, 3 and 102/103), in the original's units.
+    struct SaveState {
+        int x8 = 0, y8 = 0;                          // dwords 0x932f4 / 0x932f0
+        int cam_x = 0, cam_y = 0, cam_z = 0;         // cam_pos 0x93480
+        int heading = 0, view_heading = 0;           // words 0x8ec90 / 0x9387c
+        int speed = 0, speed_fx = 0;                 // word 0x9381c / dword 0x93418
+        int nitro_timer = 0;                         // word 0x937d8
+        int bump_step = 0, bump_row = 0;             // words 0x937ea / 0x937ec
+        int knockback_mag = 0, knockback_dir = 0;    // words 0x938f8 / 0x93910
+        bool airborne = false;                       // word 0x937e0
+        int jump_bounces = 0, vz = 0, jump_phase = 0;  // words 0x937f0 / 0x937ee / 0x937f2
+        int spin_frames = 0, spin_dir = 0;           // words 0x9380a / 0x937fc
+        int water_state = 0;                         // word 0x88a6c
+        Stock stock;                                 // hull 0x93920, repair items 0x92588
+        int battery_flash_ctr = 0, hazard_ctr = 0;   // words 0x88a68 / 0x88c3c
+    };
+    SaveState save_state() const;
+    // Sets the saved globals; what the save does not hold restarts (the
+    // steering, the slide, the probes at the cab, looking ahead).
+    void load_state(const SaveState& s);
+    // player_physics_init 0x1ad00 after a load (level_start): speed_fx, drift and
+    // the analog throttle are 0; the speed word keeps its value until the
+    // first physics step recomputes it.
+    void physics_init() { speed_fx_ = 0; steer_ = 0; }
     // player_cam_script 0x31604 writes cam.z directly (the intro camera).
     void set_cam_z(int z) { cam_z_ = z; }
     int fps_mul1() const { return fps_mul(1); }  // fps_mul_table[1] (word 0x8f792)

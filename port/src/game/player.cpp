@@ -460,6 +460,71 @@ bool Player::battery_hud_frame() {
     return false;
 }
 
+Player::SaveState Player::save_state() const {
+    SaveState s;
+    s.x8 = x8_;
+    s.y8 = y8_;
+    s.cam_x = cam_x_;
+    s.cam_y = cam_y_;
+    s.cam_z = cam_z_;
+    s.heading = heading_;
+    s.view_heading = view_heading_;
+    s.speed = speed_;
+    s.speed_fx = speed_fx_;
+    s.nitro_timer = nitro_timer_;
+    s.bump_step = bump_step_;
+    s.bump_row = bump_row_;
+    s.knockback_mag = knockback_mag_;
+    s.knockback_dir = knockback_dir_;
+    s.airborne = airborne_;
+    s.jump_bounces = jump_bounces_;
+    s.vz = vz_;
+    s.jump_phase = jump_phase_;
+    s.spin_frames = spin_frames_;
+    s.spin_dir = spin_dir_;
+    s.water_state = water_state_;
+    s.stock = stock();
+    s.battery_flash_ctr = battery_flash_ctr_;
+    s.hazard_ctr = hazard_ctr_;
+    return s;
+}
+
+void Player::load_state(const SaveState& s) {
+    x8_ = s.x8;
+    y8_ = s.y8;
+    cam_x_ = s.cam_x;
+    cam_y_ = s.cam_y;
+    cam_z_ = eye_target_ = s.cam_z;
+    heading_ = s.heading;
+    view_heading_ = s.view_heading;
+    speed_ = s.speed;
+    speed_fx_ = s.speed_fx;
+    nitro_timer_ = s.nitro_timer;
+    bump_step_ = s.bump_step;
+    bump_row_ = s.bump_row;
+    knockback_mag_ = s.knockback_mag;
+    knockback_dir_ = s.knockback_dir;
+    airborne_ = s.airborne;
+    jump_bounces_ = s.jump_bounces;
+    vz_ = s.vz;
+    jump_phase_ = s.jump_phase;
+    spin_frames_ = s.spin_frames;
+    spin_dir_ = s.spin_dir;
+    water_state_ = s.water_state;
+    set_stock(s.stock);
+    battery_flash_ctr_ = s.battery_flash_ctr;
+    hazard_ctr_ = s.hazard_ctr;
+    // Not in the save: reset_level_state / level_start values.
+    steer_ = vx8_ = vy8_ = slide_dx8_ = slide_dy8_ = 0;
+    look_dir_ = 0;
+    jump_counter_ = bump_counter_ = 0;
+    drowned_ = false;
+    door_ = DoorEvent::None;
+    probe_x_.fill(cam_x_);  // wall_probes_reset 0x25d10
+    probe_y_.fill(cam_y_);
+    wall_hit_ = WallHit{};
+}
+
 Player::Stock Player::stock() const {
     return {hull_, armour_level_, armour_, nitro_count_, battery_type_, battery_charge_};
 }

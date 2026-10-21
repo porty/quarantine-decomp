@@ -102,7 +102,7 @@ void ObjectSystem::vehicle_think(int slot, const CabState& cab) {
         case 3: state_destroyed(o); break;
         case 5: turning(o); break;
         case 6:  // junction wait, inline at 0x17e94
-            if (o.speed <= 0 && ((frame_count_ / 36) & 1)) {
+            if (o.speed <= 0 && (game_->clock_seconds & 1)) {
                 o.junction_phase = 1;
                 pick4way(o);
                 o.state = 2;

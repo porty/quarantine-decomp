@@ -74,6 +74,25 @@ struct GameState {
     int fare_rate = 0;         // word 0x88c4e: $ per cell (GAME.ENC, per zone)
     int fare_time_pct = 0;     // word 0x937a0
     CRand crand;
+    // The day clock (game_clock_update 0x30888): a second is 18 ticks of
+    // 19 Hz, i.e. 36 frames at the port's 38 Hz; 60 s a minute, 60 minutes
+    // an hour, hours wrap after 99. reset_level_state (FUN_00030860) zeroes it.
+    int clock_seconds = 0;     // word 0x937cc
+    int clock_minutes = 0;     // word 0x937d6
+    int clock_hours = 0;       // word 0x937de
+    int clock_frames = 0;      // port: frames into the current second (timer_ticks 0x937ce is frames / 2)
+    void clock_frame() {
+        if (++clock_frames < 36) return;
+        clock_frames = 0;
+        if (++clock_seconds > 59) {
+            clock_seconds = 0;
+            if (++clock_minutes > 59) {
+                clock_minutes = 0;
+                if (++clock_hours > 99) clock_hours = 0;
+            }
+        }
+    }
+    void clock_reset() { clock_seconds = clock_minutes = clock_hours = clock_frames = 0; }
 
     // --- fares (§1) ---
     bool passenger = false;    // word 0x88c4c
@@ -83,6 +102,7 @@ struct GameState {
     int fare_distance = 0;     // word 0x938ce (cells)
     int fare_elapsed = 0;      // word 0x934fe
     int fare_limit = 0;        // word 0x93500
+    bool fare_waiting = false; // word 0x934fc: 1 at the hail, 0 when the fare ends (never read; saved)
     int fare_dest_cell = -1;   // 0x934f8 (a map pointer in the original; a cell index here)
     int fare_dest_gx = 0, fare_dest_gy = 0;  // 0x9350c / 0x93510 (global)
     int map_dest_gx = 0, map_dest_gy = 0;    // 0x932cc / 0x932d0 (global)

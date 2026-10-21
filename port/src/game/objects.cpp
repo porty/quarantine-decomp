@@ -89,6 +89,7 @@ void ObjectSystem::level_start() {
     // obj_clear_all 0x32a20, then level_spawn_core_objects: slots 10..29 idle.
     // A port zeroes the records (§9.1); the cell flags start clear.
     for (auto& o : objects_) o = GameObject{};
+    respawned_.fill(true);
     for (int i = 0; i < kPoolSize; ++i) obj(kPoolFirst + i).think = Think::StreetIdle;
     // The fixed slots: particles, animated textures and smoke puffs after the
     // player (their lists live in ObjectSystem; the renderer animates the
@@ -144,9 +145,32 @@ bool ObjectSystem::overlaps_cab(const GameObject& o, int cab_x, int cab_y, int c
 // once the idle think has run (next frame).
 void ObjectSystem::release(int slot) {
     GameObject& o = obj(slot);
+    mark_respawned(slot);
     if (o.tag_cell >= 0) cell_spawned_[static_cast<size_t>(o.tag_cell)] = 0;
     o.tag_cell = -1;
     o.think = Think::StreetIdle;
+}
+
+// A loaded game (save_format_spec §4.5): the records came from the save, the
+// map was reloaded (no "spawned" bits: a live tag object can spawn a second
+// copy, as in the original), and what the original leaves stale or resets
+// at level start restarts here (§3.5: hitflash, spawner phase, effects).
+void ObjectSystem::load_reset() {
+    respawned_.fill(false);
+    std::fill(cell_spawned_.begin(), cell_spawned_.end(), uint8_t{0});
+    hitflash_.fill(0);
+    draw_list_.clear();
+    draw_slot_.clear();
+    phase_ = 0;
+    periodic_timer_ = 0;
+    impacts_.fill(Impact{});
+    splats_.fill(Splat{});
+    particles_.fill(Particle{});
+    puffs_.fill(Puff{});
+    player_ops_.clear();
+    screen_sprites_.clear();
+    hud_blits_.clear();
+    white_flash_ = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -227,6 +251,10 @@ void ObjectSystem::run_slot(int s, const CabState& cab) {
         case Think::DropperGen: dropper_gen_think(s, cab); break;
         case Think::JumperGen: jumper_gen_think(s, cab); break;
         case Think::Free: case Think::System: break;
+        case Think::Opaque:  // a loaded object the port cannot run (save_format_spec §4.4)
+            if (s >= kPoolFirst && s < kPoolFirst + kPoolSize) tag_stub_think(s, cab);
+            else kill(s);
+            break;
         case Think::ScreenFlash: case Think::Explosion: case Think::ExplosionB: case Think::ExplosionRelease:
         case Think::ExplosionInFace: case Think::ExplosionC:
             run_effect(s, cab);
@@ -254,7 +282,7 @@ void ObjectSystem::end_frame() {
     }
     cockpit_indicators(last_cab_);
     for (int& h : hitflash_) h = std::min(h + 1, 4);
-    ++frame_count_;
+    game_->clock_frame();  // game_clock_update 0x30888 (the main loop's clock)
 }
 
 int ObjectSystem::count_projectiles() const {
@@ -361,6 +389,7 @@ void ObjectSystem::map_tag_spawn() {
         if (obj(s).state != 0) continue;
         GameObject& o = obj(s);
         o = GameObject{};  // the original keeps stale fields; a port zeroes (§1.1)
+        mark_respawned(s);
         o.think = Think::TagInit;
         o.tag = tag;
         o.tag_cell = ci;
@@ -608,6 +637,7 @@ void ObjectSystem::spawn_on_road(int dir, const CabState& cab) {  // enemy_spawn
     fresh.heading = o.heading;
     fresh.target_heading = o.target_heading;
     o = fresh;
+    mark_respawned(spawn_slot_);
     pick_group();
     int variant = rand_.next() % 4;
     clear_motion_fields(o);

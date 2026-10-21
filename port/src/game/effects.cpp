@@ -79,6 +79,7 @@ int ObjectSystem::obj_spawn(Think t, int group) {
         if (obj(s).think != Think::Free) continue;
         GameObject& o = obj(s);
         o = GameObject{};
+        mark_respawned(s);
         o.think = t;
         o.tint = -1;
         return s;
@@ -93,6 +94,7 @@ void ObjectSystem::kill(int slot) {  // obj_kill_self 0x32bc0
         return;
     }
     o.think = Think::Free;
+    mark_respawned(slot);
 }
 
 // obj_find_colliding 0x26adc: the first street-pool object (state != 0,

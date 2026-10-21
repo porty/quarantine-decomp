@@ -139,6 +139,7 @@ void ObjectSystem::tossed_package_think(int slot, const CabState& cab) {
             g.ready_to_board = false;
             g.fare_ped_slot1 = 0;
             g.map_dialog_state = 0;
+            g.fare_waiting = false;  // 0x32542
             g.passenger = false;
             g.screen_request = 0;
         }

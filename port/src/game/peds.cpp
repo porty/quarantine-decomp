@@ -82,6 +82,7 @@ int ObjectSystem::street_pool_alloc(int first, int last) {  // 0x254e0
         GameObject& o = obj(s);
         const Think t = o.think;
         o = GameObject{};
+        mark_respawned(s);
         o.think = t;
         o.cls = 99;
         return s;
@@ -102,6 +103,7 @@ void ObjectSystem::ped_init(int slot, int type) {
     fresh.tag_cell = o.tag_cell;
     fresh.variant = o.variant;
     o = fresh;
+    mark_respawned(slot);
     o.think = Think::Ped;
     o.cls = 4;
     o.type = type;
@@ -127,6 +129,7 @@ void ObjectSystem::spawn_ambient_peds(const CabState& cab) {
         lookup_cell(probe_x_, probe_y_);
         if (level_.spawn_mask[static_cast<size_t>(cur_block_)] < 2) continue;  // 0x258d1
         o = GameObject{};  // (the original sets +0x3e = 0 and keeps the rest; the init zeroes it)
+        mark_respawned(s);
         o.x = probe_x_ & ~0x1FF;
         o.y = probe_y_ & ~0x1FF;
         o.state = 1;
@@ -1143,6 +1146,7 @@ void ObjectSystem::ped_fare(GameObject& o) {
             g.ticker.set_if_idle(8);  // PASSENGER PICKUP
             g.fare_elapsed = 0;
             g.fare_limit = rand_.next() % 10 + 30;  // the time starts now, before boarding (quirk 10)
+            g.fare_waiting = true;                  // word 0x934fc (0x1fa32)
             const int k = progression_next_mission(g);
             g.fare_mission_k = k;
             g.fare_selector = k == 0 ? g.crand.next() % 80 + 1 : -k;

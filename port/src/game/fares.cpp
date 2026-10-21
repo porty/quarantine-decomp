@@ -112,6 +112,7 @@ void FareSystem::set_economy(const Economy& e) {
 void FareSystem::reset_level_state() {
     GameState& g = game_;
     g.screen_request = 0;
+    g.clock_reset();  // FUN_00030860
     g.ticker.id = 0;
     g.passenger = false;
     g.target_label = g.target_kind = 0;
@@ -456,6 +457,7 @@ void FareSystem::map_execute_answer() {
         g.ready_to_board = false;
         g.fare_ped_slot1 = 0;
         g.map_dialog_state = 0;
+        g.fare_waiting = false;  // 0x51248
         g.passenger = false;
         g.fare_selector = 0;
         porthole_ = PortholeEvent::Clear;
@@ -541,6 +543,7 @@ void FareSystem::finish(int mode) {
     g.ready_to_board = false;
     g.fare_ped_slot1 = 0;
     g.map_dialog_state = 0;
+    g.fare_waiting = false;  // 0x510fe / 0x5118a
     g.passenger = false;
     g.screen_request = 0;
     porthole_ = PortholeEvent::Clear;

@@ -130,6 +130,11 @@ enum class Think : uint8_t {
     ToiletSpawner,     // toilet_mission_spawner_think 0x4f524 (group 2)
     ToiletInit,        // 0x4e574: the PCITY toilet's init (street pool)
     Toilet,            // 0x4e430
+    // A think from a loaded save that the port does not run (save_format_spec
+    // §4.4): GameObject::orig_think holds its index in the original's think
+    // table. In a street-pool slot it holds the slot until the cab is 5 cells
+    // away (like TagStub); elsewhere it is freed on its first think. Not drawn.
+    Opaque,
 };
 
 // One 0x7c-byte record (§1.3, §3.11, §4.11, §7).
@@ -181,6 +186,7 @@ struct GameObject {
     int mission = 0;            // +0x70 0 normal, 1 mission target, 2 mission roamer
     int goal_mode = 0;          // +0x72
     int goal_x = 0, goal_y = 0; // +0x74 / +0x78
+    int orig_think = -1;        // Think::Opaque: index into the original's think table 0x8b2e8
 
     // Pedestrian words (class 4, §5.16). Where a ped word has a vehicle
     // counterpart of similar meaning the field above is shared: +0x20 frame
@@ -321,7 +327,7 @@ public:
     const std::vector<HudBlit>& hud_blits() const { return hud_blits_; }
     bool white_flash() const { return white_flash_; }  // screen_flash_white_think: DAC all white
     // clock_seconds 0x937cc (game_clock_update 0x30888: 18 ticks of 19 Hz = 36 frames at 38 Hz), 0..59.
-    int clock_seconds() const { return (frame_count_ / 36) % 60; }
+    int clock_seconds() const { return game_->clock_seconds; }
     int count_projectiles() const;  // slots 30..47 in use
     // The mission kill counter (word 0x9390c): kill_count_dec 0x20f44 lowers
     // it for objects with +0x70 set.
@@ -329,6 +335,15 @@ public:
 
     const Level& level() const { return level_; }
     const EnemyTables& enemy() const { return enemy_; }
+
+    // --- saving and loading (game/save_game.h) ---
+    // True when the slot's record was (re)created or freed since the last
+    // load_reset(): its bytes no longer come from the loaded save.
+    bool respawned(int slot) const { return respawned_[static_cast<size_t>(slot)]; }
+    // A loaded game: every record now comes from the save (respawned all
+    // false), the map's "spawned" bits are clear (the reloaded map), and the
+    // per-level state the save does not hold is at its level-start values.
+    void load_reset();
 
 private:
     friend struct PlayerWeaponCode;  // weapons.cpp
@@ -570,6 +585,8 @@ private:
     const ActorArt& art_;
     int city_ = 0;
     std::array<GameObject, kSlots> objects_{};
+    std::array<bool, kSlots> respawned_{};  // see respawned()
+    void mark_respawned(int slot) { respawned_[static_cast<size_t>(slot)] = true; }
     std::array<int, kSlots> hitflash_{};  // word 0x93494[slot], counts up to 4: the vehicle-vehicle cooldown
     std::vector<uint8_t> cell_spawned_;   // map cell bit 7 (0x80): "this cell's actor exists"
     Rand8 rand_;
@@ -594,7 +611,6 @@ private:
     int overtake_latch_ = 0;  // word 0x84288: set by look_ahead_vehicles, never cleared
     int horn_timer_ = 0;      // word 0x937da
     int fire_ctr_a_ = 0, fire_ctr_b_ = 0;  // words 0x93932 / 0x93936
-    int frame_count_ = 0;     // drives clock_seconds 0x937cc (18 ticks of 19 Hz = 36 frames)
 
     PedCtx pctx_;
     GameState own_game_;
