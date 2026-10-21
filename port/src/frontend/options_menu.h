@@ -8,7 +8,7 @@
 // Keys act on presses (fixes B1, the presses the original's kbd_any_key
 // call could eat). New Game, Resume and Quit fade the menu out and then
 // report the choice; Load and Save report at once and leave the menu up for
-// the save/load screen (TODO(save): notes/save_format_spec.md).
+// the save/load screen (frontend/save_menu.h), which fades it out.
 
 #include <array>
 
@@ -42,6 +42,9 @@ public:
     // The chosen item once its transition is over (kNone until then); taking
     // it clears it. After a Load/Save choice the menu stays interactive.
     int take_choice();
+    // Back from the save/load screen: OPTION.IMG fades in again, the cursor
+    // where it was (save_load_menu's exit redraws the menu and fades it in).
+    void reshow();
     // The menu's palette (OPTION.IMG's): Quit Game makes it the game palette.
     const Palette& palette() const { return pal_; }
 

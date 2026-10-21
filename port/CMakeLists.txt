@@ -39,6 +39,8 @@ add_library(quar_engine STATIC
   src/core/palette.cpp
   src/frontend/game_flow.cpp
   src/frontend/options_menu.cpp
+  src/frontend/save_menu.cpp
+  src/frontend/save_slots.cpp
   src/frontend/scripts.cpp
   src/frontend/sequence.cpp
   src/frontend/story_scroller.cpp
@@ -100,6 +102,7 @@ if(EMSCRIPTEN)
     -sALLOW_MEMORY_GROWTH=1
     -sEXIT_RUNTIME=0
     -fexceptions
+    -lidbfs.js
     --shell-file ${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html
   )
   target_compile_options(quar_engine PRIVATE -fexceptions)

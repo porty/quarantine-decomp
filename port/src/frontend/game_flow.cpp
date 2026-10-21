@@ -6,8 +6,10 @@
 namespace q {
 
 GameFlow::GameFlow(const GameData& data, SoundBank* sound, Options opt)
-    : data_(data), opt_(opt), ui_(UiText::load(data)), font_(load_story_font(data)) {
+    : data_(data), opt_(opt), ui_(UiText::load(data)), font_(load_story_font(data)), slots_(opt_.save_dir) {
     attach_sound(sound);
+    slots_.on_written = opt_.on_save_written;
+    if (opt_.map_base) map_base_ = {*opt_.map_base, true};
     if (opt_.drive_city >= 0) {
         start_driving(opt_.drive_city);
     } else if (opt_.skip_intro) {
@@ -36,6 +38,7 @@ void GameFlow::start_driving(int zone) {
     menu_.reset();
     const bool fresh = !drive_;
     ensure_drive(zone);
+    save_base_ = save::new_game_base();
     if (zone >= 0 && zone < 5) drive_->new_game(zone);  // SCITY (5): the debug start
     else if (!fresh) drive_->load_city(zone);
     phase_ = Phase::Playing;
@@ -43,6 +46,7 @@ void GameFlow::start_driving(int zone) {
 
 void GameFlow::open_menu(bool in_game) {
     if (sound_) sound_->stop_engine();
+    save_menu_.reset();
     menu_ = std::make_unique<OptionsMenu>(data_, sound_, in_game);
     seq_.reset();
     phase_ = Phase::Menu;
@@ -81,19 +85,49 @@ void GameFlow::start_new_game() {
     // options_menu_select: zone 1, reset_level_state, reset_player_inventory.
     start_level([this] {
         ensure_drive(1);
+        save_base_ = save::new_game_base();
         drive_->new_game(1);
     });
 }
 
-void GameFlow::open_load_menu() {
-    // TODO(save): save_load_menu(1) (§3) and load_game (save_format_spec.md);
-    // on success: start_level with the loaded state, paused, player_state 2.
-    status_ = "Load Game is not ported yet";
+void GameFlow::open_load_menu() { open_save_load(SaveLoadMenu::Mode::Load); }
+void GameFlow::open_save_menu() { open_save_load(SaveLoadMenu::Mode::Save); }
+
+// save_load_menu(mode) 0x46fc0 over the options menu.
+void GameFlow::open_save_load(SaveLoadMenu::Mode mode) {
+    if (!menu_) return;
+    SaveLoadMenu::Host host;
+    host.read = [this](int slot) { return slots_.read(slot); };
+    host.save = [this](int slot, const std::string& desc) { return save_to_slot(slot, desc); };
+    Indexed8 shown(kScreenW, kScreenH);
+    Palette pal;
+    menu_->render(shown, pal);
+    save_menu_ = std::make_unique<SaveLoadMenu>(data_, ui_, sound_, mode, std::move(host), shown, pal);
+    status_.clear();
 }
 
-void GameFlow::open_save_menu() {
-    // TODO(save): save_load_menu(0) (§3) and save_game (save_format_spec.md).
-    status_ = "Save Game is not ported yet";
+bool GameFlow::save_to_slot(int slot, const std::string& description) {
+    if (!drive_ || drive_->game().zone > 4) return false;  // (the menu cannot open in SCITY)
+    const save::SaveImage img = save::capture(drive_->save_session(), save_base_, map_base_, description);
+    std::string err;
+    const bool ok = slots_.write(slot, save::serialise(img), &err);
+    status_ = ok ? "saved to " + slots_.dir().string() : "save failed: " + err;
+    return ok;
+}
+
+bool GameFlow::load_from_slot(int slot) {
+    const std::optional<std::vector<uint8_t>> file = slots_.read(slot);
+    if (!file) return false;
+    std::optional<save::SaveImage> img = save::parse(*file);
+    if (!img) return false;
+    // game_state 3 with load_start_paused (§4.5): the WAIT screen while the
+    // saved zone loads, then the game, paused.
+    start_level([this, image = *img] {
+        ensure_drive(save::saved_zone(image));
+        drive_->load_game(image, map_base_);
+        save_base_ = image;
+    });
+    return true;
 }
 
 void GameFlow::handle_drive_request() {
@@ -141,7 +175,8 @@ void GameFlow::key_down(Key key) {
             if (seq_) seq_->key_down(key);
             break;
         case Phase::Menu:
-            if (menu_) menu_->key_down(key);
+            if (save_menu_) save_menu_->key_down(key);
+            else if (menu_) menu_->key_down(key);
             break;
         case Phase::Playing:
             if (drive_) drive_->key_down(key);
@@ -152,6 +187,7 @@ void GameFlow::key_down(Key key) {
 
 void GameFlow::char_input(char c) {
     if (phase_ == Phase::Playing && drive_) drive_->char_input(c);
+    if (phase_ == Phase::Menu && save_menu_) save_menu_->char_input(c);
 }
 
 void GameFlow::update(const KeyState& keys, double dt) {
@@ -173,6 +209,26 @@ void GameFlow::update(const KeyState& keys, double dt) {
             }
             break;
         case Phase::Menu: {
+            if (save_menu_) {
+                save_menu_->update(dt);
+                switch (save_menu_->result()) {
+                    case SaveLoadMenu::Result::Running: break;
+                    case SaveLoadMenu::Result::Leave:  // back to OPTION.IMG, faded in
+                        save_menu_.reset();
+                        menu_->reshow();
+                        break;
+                    case SaveLoadMenu::Result::Load: {
+                        const int slot = save_menu_->slot();
+                        save_menu_.reset();
+                        if (!load_from_slot(slot)) {
+                            status_ = "the save could not be read";
+                            menu_->reshow();
+                        }
+                        break;
+                    }
+                }
+                break;
+            }
             menu_->update(dt);
             switch (menu_->take_choice()) {
                 case OptionsMenu::NewGame: start_new_game(); break;
@@ -198,7 +254,10 @@ void GameFlow::update(const KeyState& keys, double dt) {
 
 void GameFlow::render(Indexed8& screen, Palette& palette) {
     switch (phase_) {
-        case Phase::Menu: menu_->render(screen, palette); break;
+        case Phase::Menu:
+            if (save_menu_) save_menu_->render(screen, palette);
+            else menu_->render(screen, palette);
+            break;
         case Phase::Playing: drive_->render(screen, palette); break;
         case Phase::Quit:
             screen.clear();
@@ -213,7 +272,11 @@ void GameFlow::render(Indexed8& screen, Palette& palette) {
 std::string GameFlow::caption() const {
     switch (phase_) {
         case Phase::Attract: return "title";
-        case Phase::Menu: return status_.empty() ? "options" : "options - " + status_;
+        case Phase::Menu: {
+            const std::string what = !save_menu_ ? "options"
+                                     : save_menu_->mode() == SaveLoadMenu::Mode::Save ? "save game" : "load game";
+            return status_.empty() ? what : what + " - " + status_;
+        }
         case Phase::LevelStart: return "please wait";
         case Phase::Transition: return "";
         case Phase::Playing: return drive_ ? drive_->caption() : "";

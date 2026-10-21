@@ -5,12 +5,14 @@
 //
 //   [video] fullscreen = 0|1, aspect = 4:3|1:1, scale = N
 //   [keys]  action = key name (see kDriveActions)
-//   [game]  skip_intro = 0|1
+//   [game]  skip_intro = 0|1, save_dir = path, map_base = 0x...
 //
 // A missing file gives the defaults; unknown sections and keys are ignored
 // (and reported in warnings), ';' and '#' start comments.
 
 #include <array>
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -52,6 +54,13 @@ struct Config {
     bool square_pixels = false;  // aspect = 1:1 (integer scaling); default 4:3 like a CRT
     int scale = 3;               // initial window scale
     bool skip_intro = false;
+    // Where SAVE0..4.GAM live; empty = the preference directory. Point it at
+    // the original's game directory to share saves both ways. (';' and '#'
+    // start comments, so a path cannot contain them.)
+    std::string save_dir;
+    // The original's map heap address (save_format_spec §2.4), once measured
+    // in DOSBox; overrides save::kDefaultMapBase. Decimal or 0x hex.
+    std::optional<uint32_t> map_base;
     // [keys] entries for known actions, in file order (action, key name).
     std::vector<std::pair<std::string, std::string>> keys;
     std::vector<std::string> warnings;

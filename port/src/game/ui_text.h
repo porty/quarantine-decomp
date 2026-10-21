@@ -42,6 +42,12 @@ struct UiText {
     std::array<std::string, 30> wk_desc, wk_ammo_desc;        // tables 0x83ca4, 0x83d1c
     std::array<std::string, 12> rep_desc, rep_qty_desc;       // tables 0x83d94, 0x83dc4
     std::string shop_blank;
+    // Save/load screen (frontend_spec §3.3): the prompt table 0x8ae58 (12
+    // entries, 0 = the blank line) and the advance widths of SAVEFONT (font 0,
+    // words 0x8aeb0) and ASKFONT (font 1, words 0x8af28) for chars 0x20..0x5b
+    // (0 without the executable: the glyph widths are used instead).
+    std::array<std::string, 12> save_prompt;
+    std::array<int, 60> savefont_adv{}, askfont_adv{};
 
     static UiText load(const GameData& data);
 };

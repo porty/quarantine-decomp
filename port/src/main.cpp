@@ -4,6 +4,9 @@
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -195,6 +198,37 @@ std::unordered_map<SDL_Keycode, q::Key> drive_bindings(const q::Config& c) {
     return m;
 }
 
+// SAVE0..4.GAM (save_format_spec §5.3): quarantine.ini save_dir, else the
+// preference directory. In the browser the saves live in an IndexedDB-backed
+// directory (IDBFS), loaded at start-up and written back after each save.
+std::string save_directory(const q::Config& c) {
+    if (!c.save_dir.empty()) return c.save_dir;
+#ifdef __EMSCRIPTEN__
+    return "/persist/saves";
+#else
+    char* pref = SDL_GetPrefPath("GameTek", "Quarantine");
+    if (!pref) return {};
+    std::string dir(pref);
+    SDL_free(pref);
+    return dir;
+#endif
+}
+
+#ifdef __EMSCRIPTEN__
+void web_storage_mount() {
+    // The first syncfs reads IndexedDB asynchronously; the slots are read
+    // only when the save/load screen opens, well after start-up.
+    EM_ASM({
+        FS.mkdir('/persist');
+        FS.mount(IDBFS, {}, '/persist');
+        FS.syncfs(true, function(err) { if (err) console.log('save storage: ' + err); });
+    });
+}
+void web_storage_flush() {
+    EM_ASM({ FS.syncfs(false, function(err) { if (err) console.log('save storage: ' + err); }); });
+}
+#endif
+
 void fail(const std::string& msg) {
     SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", msg.c_str());
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Quarantine", msg.c_str(), nullptr);
@@ -221,6 +255,12 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
         opt.skip_intro = app->config.skip_intro || has_flag(argc, argv, "--skip-intro");
         opt.debug = has_flag(argc, argv, "--debug");
         opt.seed = static_cast<uint32_t>(std::time(nullptr));  // srand(time()) 0x101cc
+#ifdef __EMSCRIPTEN__
+        web_storage_mount();
+        opt.on_save_written = web_storage_flush;
+#endif
+        opt.save_dir = save_directory(app->config);
+        opt.map_base = app->config.map_base;
         // --drive N: start driving the cab in city N (zones 0-4 from their start, 5 the debug start).
         if (auto city = arg_value(argc, argv, "--drive"); !city.empty()) {
             opt.drive_city = std::stoi(city);

@@ -71,6 +71,12 @@ UiText UiText::load(const GameData& data) {
         t.rep_qty_desc[i] = str(ptr(0x83dc4, i));  // [11] is not a pointer (it reads into the next table): ""
     }
     t.shop_blank = str(0x800d4);
+    for (size_t i = 0; i < t.save_prompt.size(); ++i) t.save_prompt[i] = str(ptr(0x8ae58, i));
+    auto word = [&](uint32_t a) { return static_cast<int>(static_cast<int16_t>(exe->byte(a) | (exe->byte(a + 1) << 8))); };
+    for (uint32_t i = 0; i < 60; ++i) {
+        t.savefont_adv[i] = word(0x8aeb0 + 2 * i);
+        t.askfont_adv[i] = word(0x8af28 + 2 * i);
+    }
     return t;
 }
 

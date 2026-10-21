@@ -84,7 +84,21 @@ Config parse_config(std::string_view text) {
             if (ok) c.keys.emplace_back(key, std::string(value));
         } else if (section == "game") {
             if (key == "skip_intro") ok = parse_bool(value, c.skip_intro);
-            else { warn("unknown key " + key); continue; }
+            else if (key == "save_dir") c.save_dir = std::string(value);
+            else if (key == "map_base") {
+                const std::string v = lower(value);
+                const bool hex = v.size() > 2 && v[0] == '0' && v[1] == 'x';
+                const std::string digits = hex ? v.substr(2) : v;
+                uint64_t n = 0;
+                ok = !digits.empty() && digits.size() <= (hex ? 8u : 10u);
+                for (char ch : digits) {
+                    int d = ch >= '0' && ch <= '9' ? ch - '0' : hex && ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : -1;
+                    if (d < 0) { ok = false; break; }
+                    n = n * (hex ? 16 : 10) + static_cast<uint64_t>(d);
+                }
+                ok = ok && n <= 0xffffffffu && (n & 1) == 0;  // a u16 grid: B is even
+                if (ok) c.map_base = static_cast<uint32_t>(n);
+            } else { warn("unknown key " + key); continue; }
         } else {
             warn("unknown section " + section);
             continue;

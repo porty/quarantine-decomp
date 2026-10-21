@@ -74,6 +74,13 @@ void OptionsMenu::update(double dt) {
     });
 }
 
+void OptionsMenu::reshow() {
+    fading_out_ = false;
+    pending_ = choice_ = kNone;
+    fade_.start_in(pal_);
+    clock_.reset();
+}
+
 int OptionsMenu::take_choice() {
     const int c = choice_;
     choice_ = kNone;

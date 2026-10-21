@@ -9,6 +9,10 @@
 
 #include "assets/exe_image.h"
 #include "assets/game_data.h"
+#include "core/config.h"
+#include "frontend/game_flow.h"
+#include "frontend/save_menu.h"
+#include "frontend/save_slots.h"
 #include "game/save_game.h"
 #include "test.h"
 #include "viewer/drive_scene.h"
@@ -590,4 +594,232 @@ TEST("save session: QUARANTINE_SAVES: real saves load and re-save unchanged exce
         ++n;
     }
     if (n == 0) SKIP("no valid saves in QUARANTINE_SAVES");
+}
+
+// ---------------------------------------------------------------------------
+// Slot files, the menu, the configuration and the whole flow
+
+namespace {
+
+// A fresh, empty directory under the system's temp directory (never the game's).
+std::filesystem::path temp_dir(const std::string& tag) {
+    static int n = 0;
+    std::filesystem::path d = std::filesystem::temp_directory_path() /
+                              ("quar_save_" + tag + "_" + std::to_string(std::random_device{}()) + "_" + std::to_string(n++));
+    std::filesystem::remove_all(d);
+    std::filesystem::create_directories(d);
+    return d;
+}
+
+void write_bytes(const std::filesystem::path& p, const std::vector<uint8_t>& b) {
+    std::ofstream f(p, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
+}
+
+std::vector<uint8_t> valid_file(int zone, const char* desc) {
+    q::save::SaveImage img;
+    img.bytes[0] = '1';
+    img.set_description(desc);
+    for (uint32_t s = 0; s < 50; ++s) img.put32(q::save::kObjTable + 0x7c * s, -1);
+    img.put16(0x9391a, zone);
+    return q::save::serialise(img);
+}
+
+}  // namespace
+
+TEST("save slots: case-insensitive lookup, upper-case names, placeholders for the other slots") {
+    const auto dir = temp_dir("slots");
+    q::SaveSlots slots(dir);
+    for (int i = 0; i < 5; ++i) CHECK(!slots.read(i).has_value());
+    write_bytes(dir / "save2.gam", valid_file(2, "LOWER"));  // the original's lower-case name
+    CHECK(slots.find(2).has_value());
+    CHECK_EQ(slots.read(2)->size(), 7003u);
+    int written = 0;
+    slots.on_written = [&] { ++written; };
+    const std::vector<uint8_t> f = valid_file(1, "ONE");
+    std::string err;
+    CHECK(slots.write(1, f, &err));
+    CHECK_EQ(written, 1);
+    CHECK(std::filesystem::exists(dir / "SAVE1.GAM"));
+    CHECK(slots.read(1) == f);
+    // The other slots got the original's placeholder, the existing one kept its name and bytes.
+    for (int i : {0, 3, 4}) {
+        auto b = slots.read(i);
+        CHECK(b.has_value());
+        CHECK_EQ(b->size(), 16u);
+        CHECK(q::save::classify(std::span<const uint8_t>(*b)) == q::save::SlotState::Empty);
+    }
+    CHECK(slots.find(2)->filename() == "save2.gam");
+    CHECK(slots.write(2, valid_file(3, "OVER")));
+    CHECK(slots.find(2)->filename() == "save2.gam");  // reused, not duplicated
+    CHECK(!std::filesystem::exists(dir / "SAVE2.GAM") || std::filesystem::equivalent(dir / "SAVE2.GAM", dir / "save2.gam"));
+    CHECK_EQ(q::save::saved_zone(*q::save::parse(*slots.read(2))), 3);
+    q::SaveSlots none;
+    CHECK(!none.write(0, f, &err));
+    std::filesystem::remove_all(dir);
+}
+
+TEST("config: save_dir and map_base") {
+    q::Config c = q::parse_config("[game]\nsave_dir = /dos/games/quaran\nmap_base = 0x1A2b40\n");
+    CHECK(c.save_dir == "/dos/games/quaran");
+    CHECK(c.map_base.has_value());
+    CHECK_EQ(*c.map_base, 0x1a2b40u);
+    CHECK(c.warnings.empty());
+    q::Config d = q::parse_config("[game]\nmap_base = 1715008\n");
+    CHECK_EQ(d.map_base.value_or(0), 1715008u);
+    q::Config bad = q::parse_config("[game]\nmap_base = 0x123\nmap_base = zz\n");  // odd, not a number
+    CHECK(!bad.map_base.has_value());
+    CHECK_EQ(bad.warnings.size(), 2u);
+}
+
+TEST("save menu: browse, the empty-slot message, the 17-character description, save and load") {
+    auto data = open_data();
+    const q::UiText ui = q::UiText::load(*data);
+    std::vector<std::vector<uint8_t>> files(5);
+    files[1] = valid_file(1, "SLOT ONE");
+    files[3] = {'1', 'X'};  // corrupt
+    auto e = q::save::empty_slot_file();
+    files[0].assign(e.begin(), e.end());
+    int saved_slot = -1;
+    std::string saved_desc;
+    q::SaveLoadMenu::Host host;
+    host.read = [&](int i) -> std::optional<std::vector<uint8_t>> {
+        if (files[static_cast<size_t>(i)].empty()) return std::nullopt;  // slots 2 and 4: no file
+        return files[static_cast<size_t>(i)];
+    };
+    host.save = [&](int i, const std::string& d) {
+        saved_slot = i;
+        saved_desc = d;
+        files[static_cast<size_t>(i)] = valid_file(1, d.c_str());
+        return true;
+    };
+    const q::Indexed8 prev(320, 200, 7);
+    q::Palette pal;
+    pal.vga.fill(40);
+    auto run = [](q::SaveLoadMenu& m, int n) { for (int i = 0; i < n; ++i) m.retrace(); };
+
+    q::SaveLoadMenu load(*data, ui, nullptr, q::SaveLoadMenu::Mode::Load, host, prev, pal);
+    CHECK(load.busy());  // the options menu fades out, the screen fades in
+    load.key_down(q::Key::Down);
+    CHECK_EQ(load.slot(), 0);  // keys wait for the fades
+    run(load, 100);
+    CHECK(!load.busy());
+    CHECK(load.slot_state(2) == q::save::SlotState::Missing);
+    CHECK(load.description(2).substr(0, 13) == "NO GAME SAVED");  // listed like the placeholder (B3)
+    CHECK(load.description(3) == "CORRUPT SAVE");
+    CHECK(load.description(1).substr(0, 8) == "SLOT ONE");
+    load.key_down(q::Key::Up);
+    CHECK_EQ(load.slot(), 0);  // no wrap
+    load.key_down(q::Key::Enter);
+    CHECK_EQ(load.message(), 7);  // SORRY THERE IS NO GAME SAVED HERE
+    load.key_down(q::Key::Count);  // any key clears it
+    CHECK_EQ(load.message(), 0);
+    load.key_down(q::Key::Down);
+    load.key_down(q::Key::Enter);
+    CHECK(load.confirming());
+    load.key_down(q::Key::N);
+    CHECK(!load.confirming());
+    load.key_down(q::Key::Enter);
+    load.key_down(q::Key::Y);
+    CHECK(load.result() == q::SaveLoadMenu::Result::Running);  // fading out
+    run(load, 100);
+    CHECK(load.result() == q::SaveLoadMenu::Result::Load);
+    CHECK_EQ(load.slot(), 1);
+
+    q::SaveLoadMenu save(*data, ui, nullptr, q::SaveLoadMenu::Mode::Save, host, prev, pal);
+    run(save, 100);
+    save.key_down(q::Key::Down);
+    save.key_down(q::Key::Down);
+    save.key_down(q::Key::Enter);
+    CHECK(save.editing());
+    for (char c : std::string("abc-123 xyz qrstuvw")) save.char_input(c);  // '-' is not accepted
+    CHECK(save.input() == "ABC123 XYZ QRSTUW");  // 17 kept; at the limit each key overwrites the last
+    save.key_down(q::Key::Backspace);
+    CHECK(save.input() == "ABC123 XYZ QRST  ");
+    save.key_down(q::Key::Escape);  // cancel: the slot's description comes back
+    CHECK(!save.editing());
+    CHECK(save.description(2).substr(0, 13) == "NO GAME SAVED");
+    save.key_down(q::Key::Enter);
+    for (char c : std::string("MY CAB")) save.char_input(c);
+    save.key_down(q::Key::Enter);
+    run(save, 1);  // PLEASE WAIT / SAVING GAME TO DISK
+    CHECK_EQ(saved_slot, -1);
+    run(save, 1);
+    CHECK_EQ(saved_slot, 2);
+    CHECK(saved_desc.substr(0, 6) == "MY CAB");
+    CHECK_EQ(save.message(), 11);  // FILE SAVE SUCCESSFUL! is shown (B2 fixed) ...
+    CHECK(save.description(2).substr(0, 6) == "MY CAB");
+    run(save, 100);
+    CHECK(save.result() == q::SaveLoadMenu::Result::Running);  // ... until a key
+    save.key_down(q::Key::Count);
+    run(save, 100);
+    CHECK(save.result() == q::SaveLoadMenu::Result::Leave);
+}
+
+TEST("headless flow: play a bit, Save Game from the menu, Load Game in a fresh game, same state") {
+    auto data = open_data();
+    const auto dir = temp_dir("flow");
+    q::GameFlow::Options opt;
+    opt.skip_intro = true;
+    opt.save_dir = dir;
+    const double dt = 1.0 / 70;
+    auto until = [&](q::GameFlow& f, auto pred, int limit = 20000) {
+        for (int i = 0; i < limit && !pred(); ++i) f.update(q::KeyState{}, dt);
+        return pred();
+    };
+    q::GameFlow a(*data, nullptr, opt);
+    CHECK(a.phase() == q::GameFlow::Phase::Menu);
+    a.start_new_game();
+    CHECK(until(a, [&] { return a.phase() == q::GameFlow::Phase::Playing && !a.drive()->fading(); }));
+    q::DriveScene& da = *a.drive();
+    CHECK(hail(da));
+    da.map()->key_down(q::Key::Y);
+    close_map(da);
+    drive_a_bit(da, 200);
+    CHECK(da.game().passenger);
+    // Esc: the in-game menu (Resume selected); Down twice to Save Game.
+    a.key_down(q::Key::Escape);
+    CHECK(until(a, [&] { return a.phase() == q::GameFlow::Phase::Menu && a.menu() && !a.menu()->fading(); }));
+    a.key_down(q::Key::Down);
+    a.key_down(q::Key::Down);
+    CHECK_EQ(a.menu()->cursor(), q::OptionsMenu::SaveGame);
+    a.key_down(q::Key::Enter);
+    CHECK(until(a, [&] { return a.save_menu() && !a.save_menu()->busy(); }));
+    a.key_down(q::Key::Enter);
+    for (char c : std::string("HEADLESS")) a.char_input(c);
+    a.key_down(q::Key::Enter);
+    CHECK(until(a, [&] { return a.save_menu()->message() != 0; }));
+    CHECK_EQ(a.save_menu()->message(), 11);
+    CHECK(std::filesystem::file_size(dir / "SAVE0.GAM") == 7003);
+    for (int i = 1; i < 5; ++i)
+        CHECK(std::filesystem::file_size(dir / ("SAVE" + std::to_string(i) + ".GAM")) == 16);
+    a.key_down(q::Key::Count);
+    CHECK(until(a, [&] { return !a.save_menu() && !a.menu()->fading(); }));
+
+    // A fresh program: New Game, Load Game (Resume is disabled), slot 0, Y.
+    q::GameFlow b(*data, nullptr, opt);
+    CHECK(until(b, [&] { return !b.menu()->fading(); }));
+    b.key_down(q::Key::Down);
+    CHECK_EQ(b.menu()->cursor(), q::OptionsMenu::LoadGame);
+    b.key_down(q::Key::Enter);
+    CHECK(until(b, [&] { return b.save_menu() && !b.save_menu()->busy(); }));
+    CHECK(b.save_menu()->description(0).substr(0, 8) == "HEADLESS");
+    b.key_down(q::Key::Enter);
+    b.key_down(q::Key::Y);
+    CHECK(until(b, [&] { return b.phase() == q::GameFlow::Phase::Playing && !b.drive()->fading(); }));
+    q::DriveScene& db = *b.drive();
+    CHECK(db.paused());  // a loaded game starts paused, no welcome overlay (§4.5)
+    CHECK_EQ(db.overlay(), 0);
+    CHECK_EQ(db.player_state(), 2);
+    const std::string diff = compare_sessions(da, db, false);
+    if (!diff.empty()) throw qtest::Failure{diff.substr(0, 2000)};
+    CHECK_EQ(db.game().fare_dest_cell, da.game().fare_dest_cell);  // through the placeholder map base
+    // A second save from the loaded game starts from the loaded image.
+    CHECK(b.save_to_slot(3, "AGAIN"));
+    auto again = q::save::parse(*b.slots().read(3));
+    auto first = q::save::parse(*b.slots().read(0));
+    CHECK(again.has_value() && first.has_value());
+    for (size_t i = 41; i < q::save::kImageSize; ++i)
+        if (again->bytes[i] != first->bytes[i]) CHECK(i >= 175 && i < 179);  // only speed_fx (player_physics_init)
+    std::filesystem::remove_all(dir);
 }
