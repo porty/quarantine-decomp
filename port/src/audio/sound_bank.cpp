@@ -17,7 +17,7 @@ const char* kNames[SoundBank::kCount] = {
 
 }  // namespace
 
-SoundBank::SoundBank(const GameData& data, Mixer& mixer) : mixer_(mixer) {
+SoundBank::SoundBank(const GameData& data, Mixer& mixer) : data_(data), mixer_(mixer) {
     for (int i = 0; i < kCount; ++i) {
         std::string name = std::string(kNames[i]) + ".voc";
         if (!data.exists(name)) continue;
@@ -56,5 +56,27 @@ void SoundBank::set_loop(int channel, int id) {
     loop_voice_[c] = id < 0 ? -1 : mixer_.play(sample(id), 1.0, 0.5f, true);
     loop_id_[c] = id;
 }
+
+double SoundBank::play_stream(const std::string& name, float volume) {
+    stop_stream();
+    if (!data_.exists(name)) return 0;
+    try {
+        auto s = std::make_unique<Sample>(decode_voc(data_.read(name)));
+        if (s->rate <= 0 || s->pcm.empty()) return 0;
+        stream_ = std::move(s);
+    } catch (const std::exception&) {
+        return 0;
+    }
+    stream_voice_ = mixer_.play(stream_.get(), 1.0, volume);
+    return static_cast<double>(stream_->pcm.size()) / stream_->rate;
+}
+
+void SoundBank::stop_stream() {
+    mixer_.stop(stream_voice_);
+    stream_voice_ = -1;
+    stream_.reset();
+}
+
+bool SoundBank::stream_playing() const { return mixer_.playing(stream_voice_); }
 
 }  // namespace q

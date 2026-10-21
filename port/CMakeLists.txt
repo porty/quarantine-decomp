@@ -33,7 +33,10 @@ add_library(quar_engine STATIC
   src/assets/voc.cpp
   src/audio/mixer.cpp
   src/audio/sound_bank.cpp
+  src/core/config.cpp
+  src/core/fade.cpp
   src/core/palette.cpp
+  src/frontend/sequence.cpp
   src/game/actor_art.cpp
   src/game/cockpit.cpp
   src/game/effects.cpp
@@ -116,6 +119,7 @@ if(QUAR_BUILD_TESTS AND NOT EMSCRIPTEN)
     tests/test_lzss.cpp
     tests/test_spr.cpp
     tests/test_game_files.cpp
+    tests/test_frontend.cpp
   )
   target_link_libraries(quar_tests PRIVATE quar_engine)
   target_compile_options(quar_tests PRIVATE ${QUAR_WARNINGS})

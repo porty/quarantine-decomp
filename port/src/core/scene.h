@@ -18,6 +18,7 @@ enum class Key {
     Num1, Num2, Num3, Num4, Num5, Num6,
     F1, F2, F3, F5, F6, F7,
     Alt, Ctrl, Enter, M, B, Y, N, T, Escape, Backspace,
+    P, C, F4,
     Count
 };
 

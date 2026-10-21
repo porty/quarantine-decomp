@@ -1,7 +1,9 @@
 #pragma once
 // Autodesk FLI animations (INTRO, TITLE, END). The game's player (0x4b598)
 // handles chunk types 11 COLOR, 12 LC, 13 BLACK, 15 BRUN and 16 COPY; the
-// final "ring" frame is not played. Speed is in 1/70 s jiffies.
+// final "ring" frame is not played. The header speed is in 1/70 s jiffies,
+// but the game paces frames in 19 Hz ticks: max(1, speed*18/60) ticks per
+// frame (notes/frontend_spec.md §0.6), i.e. 19 fps for every shipped file.
 
 #include <cstdint>
 #include <span>
@@ -17,7 +19,10 @@ public:
     explicit FliDecoder(std::vector<uint8_t> file);
 
     int frame_count() const { return frames_; }
-    double seconds_per_frame() const { return speed_ / 70.0; }
+    double seconds_per_frame() const { return speed_ / 70.0; }  // the header's rate (not the game's)
+    int speed() const { return speed_; }
+    // Ticks of the 19 Hz timer per frame, as fli_play_frames* 0x4b5a0 waits.
+    int ticks_per_frame() const { return speed_ * 18 / 60 > 1 ? speed_ * 18 / 60 : 1; }
     int current() const { return current_; }
 
     // Decodes the next frame into image/palette (persistent between calls).

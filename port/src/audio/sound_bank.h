@@ -4,6 +4,7 @@
 
 #include <array>
 #include <memory>
+#include <string>
 
 #include "assets/game_data.h"
 #include "assets/voc.h"
@@ -32,8 +33,20 @@ public:
     // id -1 stops the channel, another id (re)starts it if it differs.
     void set_loop(int channel, int id);
 
+    // Full-length VOCs that are not in the 44-sample bank (EXPLO1 for the
+    // GameTek logo, HYPNO for IEGLOW, QTITLE for the title; voc_play_stream
+    // 0x4b010). The whole file is decoded and played on one voice; a new
+    // stream replaces the old one. Returns the length in seconds, 0 if the
+    // file is missing or bad (nothing plays).
+    double play_stream(const std::string& name, float volume = 0.5f);
+    void stop_stream();  // voc_stream_close 0x4b2cc
+    bool stream_playing() const;
+
 private:
+    const GameData& data_;
     Mixer& mixer_;
+    std::unique_ptr<Sample> stream_;
+    int stream_voice_ = -1;
     std::array<std::unique_ptr<Sample>, kCount> samples_{};
     int engine_voice_ = -1;
     std::array<int, 2> loop_id_{-1, -1}, loop_voice_{-1, -1};
