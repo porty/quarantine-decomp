@@ -170,6 +170,11 @@ void DriveScene::load_game(const save::SaveImage& img, save::MapBase& b) {
     request_ = DriveRequest::None;
     holes_ = holes_div_ = death_count_ = state4_count_ = 0;
     status_.clear();
+    // render_three_frames 0x133e4 runs obj_run_all three times to draw the
+    // paused screen. DEVIATION: the port runs nothing (the loaded state stays
+    // exactly the saved one until the player resumes) and only draws the
+    // vehicles; peds and effects appear with the first frame.
+    objects_->draw_for_viewer(player_->cab_state());
 }
 
 void DriveScene::enter_scity() {
