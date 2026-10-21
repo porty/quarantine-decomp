@@ -59,7 +59,7 @@ s16 and a 4-byte block is one s32.
 | 0 | 41 | 0x9391a | 2 | zone (word of zone_fx 0x93918) | s16 zone 0..4 (5 = SCITY, never saved) | `GameState::zone` | M |
 | 1 | 43 | 0x93920 | 2 | hull | s16 hull, 400 = 100 % | `Player::hull_` (add a setter) | M |
 | 2 | 45 | 0x915b8 | 48 | weapon_table | 6 x {u16 level, u16 ?, u16 ammo, u16 ?}; entry 5 = Space special (level = type) | `Inventory::level[6]`, `ammo[6]`; words +2/+6 raw | M+R |
-| 3 | 93 | 0x92588 | 40 | repair_items | 5 x {u16 type, u16 ?, u16 amount, u16 ?}: 0 ?, 1 battery 0x92590/0x92594, 2 armour 0x92598/0x9259c, 3 ? / nitro_count 0x925a4, 4 ? | `Player::armour_level_`, `armour_`, `nitro_count_`; battery type/charge **missing**; rest raw | M+X+R |
+| 3 | 93 | 0x92588 | 40 | repair_items | 5 x {u16 type, u16 ?, u16 amount, u16 ?}: 0 ?, 1 battery 0x92590/0x92594, 2 armour 0x92598/0x9259c, 3 ? / nitro_count 0x925a4, 4 ? | `Player::armour_level_`, `armour_`, `nitro_count_`, `battery_type_`, `battery_charge_` (`Player::stock()`/`set_stock()`); rest raw | M+R |
 | 4 | 133 | 0x93480 | 12 | cam_pos | s32 x, y, z (z = eye height, down-positive) | `Player::cam_x_/cam_y_/cam_z_` | M |
 | 5 | 145 | 0x93474 | 12 | view_cam_pos | s32 x3, per-frame copy of cam_pos made by render_view_cells | write cam_pos | D |
 | 6 | 157 | 0x932f4 | 4 | player x8 | s32 x·8 (note: x at f4) | `Player::x8_` | M |
@@ -158,10 +158,10 @@ s16 and a 4-byte block is one s32.
 | 99 | 6993 | 0x938fa | 2 | mission_clock_min | s16 | `GameState::clock_min` | M |
 | 100 | 6995 | 0x938f4 | 2 | mission_clock_sec | s16 | `GameState::clock_sec` | M |
 | 101 | 6997 | 0x8e9c8 | 2 | package_tossed | s16 0/1 | `GameState::package_tossed` (bool) | M |
-| 102 | 6999 | 0x88c3c | 2 | hazard_damage_ctr | s16 player_hazard_damage frame counter | **missing** (a function-static in player.cpp:170; make it `Player::hazard_ctr_`) | X |
-| 103 | 7001 | 0x88a68 | 2 | battery_flash_ctr | s16 battery flash counter | **missing** (add with the battery) | X |
+| 102 | 6999 | 0x88c3c | 2 | hazard_damage_ctr | s16 player_hazard_damage frame counter | `Player::hazard_ctr_` (`hazard_counter()`, `set_battery_counters()`) | M |
+| 103 | 7001 | 0x88a68 | 2 | battery_flash_ctr | s16 battery flash counter | `Player::battery_flash_ctr_` (`battery_flash_counter()`, `set_battery_counters()`) | M |
 
-Status totals: 74 M, 9 D, 5 X, 12 R, plus 4 mixed blocks (2 M+R, 2 M+X+R).
+Status totals: 76 M, 9 D, 3 X, 12 R, plus 4 mixed blocks (3 M+R, 1 M+X+R). (Blocks 3, 102 and 103 became M with the battery in `Player`.)
 
 ### 1.2 Layouts inside the multi-field blocks
 
@@ -185,7 +185,7 @@ entry count or the stride wrong; the layout above is the one the save uses.
 | addr | field | port |
 |---|---|---|
 | 0x92588 / 0x9258c | category 0 type / amount (no reader found) | raw |
-| 0x92590 / 0x92594 | `battery_type` (new game 1) / `battery_charge` (new game = word 0x91574) | **missing**: add `Player::battery_type_`, `battery_charge_` |
+| 0x92590 / 0x92594 | `battery_type` (new game 1) / `battery_charge` (new game = word 0x91574) | `Player::battery_type_`, `battery_charge_` (`set_battery(type, charge)`) |
 | 0x92598 / 0x9259c | `armour_type` 0..3 / `armour_points` | `Player::armour_level_` / `armour_` |
 | 0x925a0 / 0x925a4 | category 3 type (raw) / `nitro_count` 0..3 | raw / `Player::nitro_count_` |
 | 0x925a8 / 0x925ac | category 4 type / amount (no reader found) | raw |

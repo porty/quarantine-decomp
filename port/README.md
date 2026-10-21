@@ -60,8 +60,7 @@ skip_intro = 0
   held), Alt next weapon (it also blocks steering for a frame), Space front machine gun, Tab nitro, Z jump,
   F1/F2/F3 look left/ahead/right, M the overview map, E drop the passenger (or throw the package or bomb),
   T the next gang member on the compass, P pause, 1-6 switch city (debug); Esc opens the options menu, except
-  on the map and the exit terminal, where it answers or leaves like the original's Esc. B buys the next weapon (a stand-in until
-  the shops are ported: a new game owns only the front machine gun). Walls, map objects (obj%d.dat), floor
+  on the map, the exit terminal and in the shops, where it answers or leaves like the original's Esc. Walls, map objects (obj%d.dat), floor
   heights, gravity, lifts, water and bay doors are in. The view is through the cockpit (CAB.IMG) with
   the split-screen HUD panel (notes/cockpit_hud_spec.md): steering wheel, nitro, money and fare timer,
   weapon icon and ammo, armour, hull %, heading strip, radar, target panel with compass and distance, the
@@ -93,7 +92,14 @@ skip_intro = 0
   to the next zone (1 → 2 → 0 → 3 → 4) through the WAIT screen. Hull 0 or drowning ends the game.
   All dialogue comes from the user's FARE*.ENC; the ticker, map labels, terminal texts and passwords are read
   from the user's SKIPIT.EXE at run time.
-  Not yet: the repair and weapon shops (their doors show the bay's name), saving and loading, the fog
+  **Bays** (notes/frontend_spec.md §5): driving into a repair or weapon bay door plays the door animation
+  (BAYS.KPG), then the Repair Master or the Weapon King: F1..F6 (or ↑/↓) pick the category, ←/→ the item,
+  Enter or Space buys (YES/NO with Enter/Esc), Esc leaves; on the owned weapon Enter buys ammo, and repairs and
+  nitro take a quantity with ←/→ (held keys repeat). Prices come from GAME.ENC, the stock per zone from
+  BSTOCK.ENC; entering recharges the battery for free. The exit bay's door animations (BAYLINK/BAYLKREV) play
+  around the terminal. The battery (dry cells, alkaline, ni-cad) drains on hazard cells before the hull
+  takes damage and recharges elsewhere; its digits flash white while draining.
+  Not yet: saving and loading, the fog
   flash of the bomb job, the street hazards, bombers and launchers, the flying AI of PCITY/JCITY.
   Sound: the 44 effects of the original (37 shipped) through a software mixer; the engine loop's pitch
   follows speed as in the original, and wall impacts and nitro play their effects.
@@ -108,11 +114,11 @@ skip_intro = 0
 | Path | Contents |
 |---|---|
 | `src/core/` | `Indexed8` framebuffer and blit, VGA `Palette` (stores 6-bit values like the game), `Scene` and `Key`, `RetraceClock`, `PaletteFade` (the original's fades), `Config` (quarantine.ini parsing) |
-| `src/assets/` | `GameData` (case-insensitive file access), `ByteReader`, decoders: `img` (GIF/IMAGEX LZW), `lzss` (+ ZZZ), `spr`, `city` (MAP, BLK, COLLDAT, per-level DAT), `fare_text` (FARE*.ENC, MISSIL*.IMG, BAY*.DAT), `exe_image` (the LE executable's data object) |
+| `src/assets/` | `GameData` (case-insensitive file access), `ByteReader`, decoders: `img` (GIF/IMAGEX LZW), `lzss` (+ ZZZ), `spr`, `city` (MAP, BLK, COLLDAT, per-level DAT), `fare_text` (FARE*.ENC, MISSIL*.IMG, BAY*.DAT), `kpg` (bay door delta animations), `exe_image` (the LE executable's data object) |
 | `src/world/` | `Level` (one city's data), `BspBuilder` (MAKEBSP port), `Renderer`, fog `colormap`, fixed-point trig, `collision` (floor/roof heights, wall sweep) |
-| `src/game/` | Gameplay: `Player` (cab physics, collisions, height), `ObjectSystem` (slots, street pool, spawner), vehicle AI (`vehicle_ai.cpp`), pedestrians (`peds.cpp`), the player's weapons (`weapons.cpp`), effects and explosions (`effects.cpp`), enemy weapons (`enemy_weapons.cpp`), `ActorArt` (vehicle, ped and weapon sprites, part tables), `Cockpit` (CAB.IMG composite, HUD gauges, firing animations, windscreen splats, side windows, ticker, porthole), `GameState` (the campaign's globals), `FareSystem` (fares, progression, the mission state machine: `fares.cpp`, `missions.cpp`; their actors: `mission_actors.cpp`), `UiText` (strings read from SKIPIT.EXE) |
+| `src/game/` | Gameplay: `Player` (cab physics, collisions, height), `ObjectSystem` (slots, street pool, spawner), vehicle AI (`vehicle_ai.cpp`), pedestrians (`peds.cpp`), the player's weapons (`weapons.cpp`), effects and explosions (`effects.cpp`), enemy weapons (`enemy_weapons.cpp`), `ActorArt` (vehicle, ped and weapon sprites, part tables), `Cockpit` (CAB.IMG composite, HUD gauges, firing animations, windscreen splats, side windows, ticker, porthole), `GameState` (the campaign's globals), `FareSystem` (fares, progression, the mission state machine: `fares.cpp`, `missions.cpp`; their actors: `mission_actors.cpp`), `Shop` (the shop rules, BSTOCK.ENC), `UiText` (strings read from SKIPIT.EXE) |
 | `src/frontend/` | `GameFlow` (the top-level scene: attract, menu, level start, playing, game over, ending), `Sequence` (scripted screens on the 70 Hz retrace / 19 Hz tick clocks), `scripts` (the logos, title, slides, game over, WAIT and ending scripts), `StoryScroller`, `OptionsMenu` |
-| `src/viewer/` | Scenes: `AssetViewer`, `CityViewer`, `DriveScene` with its sub-scenes `MapScreen` (the overview map) and `ExitTerminal`. Independent of SDL. |
+| `src/viewer/` | Scenes: `AssetViewer`, `CityViewer`, `DriveScene` with its sub-scenes `MapScreen` (the overview map), `ExitTerminal` and `BayScene` (the repair and weapon shops, `ShopPainter`). Independent of SDL. |
 | `src/audio/` | VOC samples, software `Mixer`, `SoundBank` (the game's effect table, engine loop) |
 | `src/platform/` | SDL3 presentation (320x200 stretched to 4:3, pixel-art scaling) and audio output |
 | `src/main.cpp` | SDL3 callback entry point, the same code for native and web |
@@ -132,5 +138,5 @@ has no SDL dependency. It draws into a 320x200 `Indexed8` and a `Palette`.
 4. ~~Object system and road traffic~~, ~~pedestrians~~, ~~weapons and enemy attacks~~, ~~fares, missions, the
    overview map, the exit terminal and zone progression~~, then street objects (hazards, bombers, launchers),
    the flying AI, the fog flash
-5. Front end: menus, bay and shop screens (`.KPG`), the ending, save games, ~~FLI playback~~, ~~sound effects
+5. Front end: ~~menus~~, ~~bay and shop screens (`.KPG`)~~, ~~the ending~~, save games, ~~FLI playback~~, ~~sound effects
    (VOC)~~, CD music

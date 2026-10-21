@@ -882,25 +882,31 @@ that is how its ammo is bought. The port should read BSTOCK.ENC, not embed this 
   price and goes straight to YES/NO without the money check; Enter again buys the weapon and money can go
   negative (the 5-digit display then shows wrong frames). The port fixes it (clear the flag, or run the
   money check), documents the deviation and tests it.
+- **BUG** (B8, free battery charge or armour): `shop_rep_fkeys` 0x1236c clears the quantity flag, the slot and
+  q but **not** quantity mode 0x8e766 (checked in the disassembly: only 0x83c38, 0x8e75e and 0x83c36 are
+  written). F2/F3 while choosing a repair percentage or nitro leaves the battery or armour row in quantity
+  mode: Right adds units up to the capacity of slot 0 at `unit_price` 0 (GAME.ENC repairs 3..8 have unit
+  price 0), Enter asks YES/NO for a price of 0 and Enter adds q to the charge or the armour points, even
+  without a battery or armour fitted. The port clears quantity mode there too, documents it and tests it.
 - The AMMO (F7) tab is never lit; highlight records 7 and 8 have no visible effect.
 - The repairman plays HAHAHA twice per purchase (the second call restarts the sample).
 - The "DAMAGE" readout shows condition (hull %).
 
-### 5.10 Current port state
+### 5.10 Port state
 
-- `DriveScene::after_frame` turns `DoorEvent::Repair` / `WeaponKing` into a two-second centre-screen place
-  name (`bay_message_`) and a "bay screens not ported yet" status: the TODO this replaces.
-- `Player` has `hull()` but no setter: repairs need `Player::repair(pct)` (hull += 4·q). `set_armour(level,
-  amount)` exists; nitro has `set_nitro_count` / `nitro_count`.
-- **The battery is not modelled:** `HudState::battery` exists but `Player` has no battery type or charge, and
-  the hazard code (`player.cpp`, `player_hazard_damage` 0x32114, `cockpit_hud_spec.md` §3.4) damages the hull
-  directly instead of draining the battery first. The shop needs `battery_type` / `battery_charge` and the
-  free recharge on entering a bay. A new game starts with dry cells (type 1, charge = repairs[3].capacity =
-  30), armour 0 and nitro 0 (`reset_player_inventory` 0x3297c).
-- Placeholders to remove: the B key (`give_next_weapon`) and `player_->set_nitro_count(3)` in
-  `DriveScene::load_level`.
-- KPG playback is missing (also the TODO in `exit_terminal.h`); one shared KPG player serves BAYS/BAYR and
-  BAYLINK/BAYLKREV.
+- `game/shop.h` is the model (§5.4..5.8) without drawing; `viewer/bay_scene.h` is the DriveScene sub-scene
+  (doors, the shop loop as a `Sequence` task at 70 Hz, `ShopPainter` for §5.3); `viewer/shop_tables.h` holds
+  the numeric tables, checked against SKIPIT.EXE by a test; the descriptions are read by `UiText`.
+- Door events set `screen_request` = 1 and open the bay; the shop's changes (money, weapons, hull, battery,
+  armour, nitro) are written back when the closing door ends, then the zone palette fades in.
+- The battery is `Player::battery_type/charge` with the flash counter 0x88a68 and the hazard counter 0x88c3c
+  (`driving_spec.md` §6.5); a new game starts with dry cells at 30, armour 0, nitro 0. Hull, armour, nitro and
+  battery now survive level changes (before, the port reset them with every zone).
+- The B key and the placeholder nitro are gone. The exit terminal plays its BAYLINK/BAYLKREV doors.
+- Deviations: B7 and B8 fixed; keys pressed during the door animations are dropped (the original's latches
+  would hand them to the shop's first frame, so an Esc there left the shop at once); the Weapon King's Right
+  step is clamped at 0 when the ammo is above the magazine size (the original would make q negative); the
+  porthole and the cockpit overlays are not rebuilt (the port never overwrites them).
 
 ---------------------------------------------------------------------------------------------------
 ## 6. Ending (`play_ending` 0x10918)
@@ -1102,7 +1108,7 @@ original `SAVEn.GAM` from the game directory if a slot has no port save.
 ### 8.6 Small fixes that come with the event model
 
 B1 (lost menu keys), B3 (missing save files), B5 (pause advances game time), B6 (held keys pass "press any
-key") and B7 (buying on credit) are fixed; B2 (the save success message) may be shown. Esc no longer quits
+key"), B7 (buying on credit) and B8 (free repair-shop units) are fixed; B2 (the save success message) may be shown. Esc no longer quits
 the program; closing the window or Quit Game does.
 
 ---------------------------------------------------------------------------------------------------
@@ -1120,4 +1126,7 @@ the program; closing the window or Quit Game does.
 | `port/src/viewer/drive_scene.cpp` | "bay_sequence 0x1101c" | 0x10df4; 0x1101c is a jump inside it (§5.1). |
 | `port/src/assets/fli.h` | "Speed is in 1/70 s jiffies" (played at speed/70 s) | The game plays FLIs at `max(1, speed·18/60)` ticks of 19 Hz = 19 fps for all shipped files (§0.6). |
 | §4.1 and §7.2 of this spec | "In state 3 it sets overlay 2 and runs the death camera"; "player_state 0..4 with the intro and death cameras" | `player_think` 0x31210 state 3 only sets overlay 2 and waits until word 0x89fa4 > 19; that counter is advanced by `player_death_bulletholes` 0x3ee34 (weapons_spec §2.8: 10 holes, then 20 counts, one per fps_mul[1]+1 = 3 frames, ≈ 90 frames). Then it selects camera row 2 (death), clears the overlay and sets state 4, but `player_cam_script` runs only in state 1, so the death camera never plays; state 4 sets `game_state` = 2 after 3 frames. The world's other thinks keep running in states 0, 1, 3 and 4 (traffic moves behind the welcome and GAME OVER overlays); the port does the same. |
+| §5.9 | (B7 only) | B8: the repairman's F-keys keep quantity mode (free charge or armour points). |
+| `driving_spec.md` §6.5 | "the counter is decremented once per clock second" | The hazard counter 0x88c3c has two uses. While the battery has charge it holds the clock second of the last change: one unit per change of `clock_seconds`, none in the second `reset_level_state` stored in it. When the charge reaches 0 the counter is set to 0 and counts frames: the first damage comes `fps_mul[4]` + 1 frames later, then every `fps_mul[4]` + 1 frames (the counter is reset to the charge, 0). Sound 0x27 plays only with a drain or a damage. Off hazard cells the flash counter 0x88a68 is cleared. |
+| `cockpit_hud_spec.md` §3.4 | "When it exceeds word 0x8f792 (= fps/12 table entry, ≈ 1 at 12 fps)" | Word 0x8f792 is `fps_mul_table[1]` (2 at fps 28): the digits turn white when the counter is non-zero and above it, i.e. every third frame on a hazard cell at 38 Hz; the draw resets the counter. The type names (1 dry cells, 2 alkaline, 3 ni-cad) are confirmed by INAMES frames 1..3 (table 0x84048) and RICONS. |
 | §4.1 | (intro camera values) | `player_cam_script` writes cam.z absolutely; the zone starts' ground is 20, so the eye's rest height is 0 and row 0 (12 … −5 … 0) dips the view 12 below and 5 above it over 50 frames at 38 Hz. Drowning sets `game_state` = 2 directly, without states 3/4 (`driving_spec.md` §5). |
