@@ -53,6 +53,7 @@ add_library(quar_engine STATIC
   src/game/objects.cpp
   src/game/peds.cpp
   src/game/player.cpp
+  src/game/save_game.cpp
   src/game/shop.cpp
   src/game/ui_text.cpp
   src/game/vehicle_ai.cpp
@@ -128,6 +129,7 @@ if(QUAR_BUILD_TESTS AND NOT EMSCRIPTEN)
     tests/test_game_files.cpp
     tests/test_frontend.cpp
     tests/test_bays.cpp
+    tests/test_save_game.cpp
   )
   target_link_libraries(quar_tests PRIVATE quar_engine)
   target_compile_options(quar_tests PRIVATE ${QUAR_WARNINGS})
