@@ -53,6 +53,7 @@ add_library(quar_engine STATIC
   src/game/objects.cpp
   src/game/peds.cpp
   src/game/player.cpp
+  src/game/shop.cpp
   src/game/ui_text.cpp
   src/game/vehicle_ai.cpp
   src/game/weapons.cpp

@@ -170,3 +170,300 @@ TEST("game: battery recharges off hazard cells up to its capacity") {
     s.simulate(none, 36 * 3);
     CHECK_EQ(p.battery_charge(), 0);
 }
+
+// ---------------------------------------------------------------------------
+// Shop rules (frontend_spec §5.4-5.9)
+
+#include "game/shop.h"
+
+namespace {
+
+using In = q::Shop::Input;
+
+struct ShopFixture {
+    q::GameData data;
+    q::Economy eco;
+    explicit ShopFixture(q::GameData d) : data(std::move(d)), eco(q::parse_game_enc(data.read("game.enc"))) {}
+    q::ShopStock stock(int zone) const { return q::parse_bstock(data.read("bstock.enc"), zone); }
+};
+
+ShopFixture open_shop() { return ShopFixture(open_data()); }
+
+void tap(q::Shop& s, In k) {
+    s.press(k);
+    s.frame(false, false);
+}
+
+q::ShopWallet wallet(int money) {
+    q::ShopWallet w;
+    w.money = money;
+    w.inv.reset();
+    w.item_type[1] = 1;
+    w.item_amount[1] = 30;
+    return w;
+}
+
+}  // namespace
+
+TEST("game: shop: BSTOCK.ENC stock per zone") {
+    auto f = open_shop();
+    const int wk_count[5] = {15, 8, 11, 20, 21};
+    const int rep_count[5] = {7, 4, 7, 8, 8};
+    for (int z = 0; z < 5; ++z) {
+        const auto s = f.stock(z);
+        int wk = 0, rep = 0;
+        for (auto v : s.weapon) wk += v;
+        for (auto v : s.repair) rep += v;
+        CHECK_EQ(wk, wk_count[z]);
+        CHECK_EQ(rep, rep_count[z]);
+        for (int c = 0; c < 6; ++c) CHECK(s.weapon_at(c, 0));  // slot 0 is always stocked
+        for (int c = 0; c < 4; ++c) CHECK(s.repair_at(c, 0));
+        for (int c = 0; c < 6; ++c) CHECK(!s.weapon_at(c, 4));  // item 4 is never stocked
+        CHECK(!s.weapon_at(5, 3));                              // the dummy special
+    }
+    const auto z0 = f.stock(0);
+    CHECK(z0.weapon_at(0, 1) && z0.weapon_at(0, 2) && !z0.weapon_at(0, 3));  // 11100
+    CHECK(z0.repair_at(1, 2) && !z0.repair_at(2, 2));                        // 11100, 11000
+}
+
+TEST("game: shop: Weapon King prices and a weapon purchase") {
+    auto f = open_shop();
+    q::Shop s(q::Shop::Kind::WeaponKing, f.eco, f.stock(3), wallet(5000));
+    CHECK_EQ(s.category(), 0);
+    CHECK_EQ(s.slot(), 0);
+    CHECK_EQ(s.price(), f.eco.weapons[0].price);
+    CHECK_EQ(s.button_bar_frame(), 86);
+    tap(s, In::Right);  // next stocked item
+    CHECK_EQ(s.slot(), 1);
+    CHECK_EQ(s.price(), f.eco.weapons[1].price);
+    tap(s, In::F3);  // missiles
+    CHECK_EQ(s.category(), 2);
+    CHECK_EQ(s.slot(), 0);
+    CHECK_EQ(s.price(), f.eco.weapons[10].price);
+    tap(s, In::Enter);
+    CHECK(s.confirming());
+    CHECK_EQ(s.button_bar_frame(), 87);
+    tap(s, In::Enter);
+    CHECK(!s.confirming());
+    CHECK_EQ(s.wallet().money, 5000 - f.eco.weapons[10].price);
+    CHECK_EQ(s.wallet().inv.level[2], 1);
+    CHECK_EQ(s.wallet().inv.ammo[2], f.eco.weapons[10].max_ammo);
+    CHECK_EQ(s.wallet().inv.current, 2);
+    CHECK_EQ(s.flash(), q::Shop::kFlashFrames);
+    CHECK_EQ(s.button_bar_frame(), 92);
+    auto snd = s.take_sounds();
+    CHECK_EQ(snd.back(), q::Shop::kSoundBuy);
+    // Keys wait during the purchase flash.
+    s.press(In::Escape);
+    for (int i = 0; i < q::Shop::kFlashFrames; ++i) s.frame(false, false);
+    CHECK(s.running());
+    s.frame(false, false);
+    CHECK(!s.running());
+}
+
+TEST("game: shop: not enough money only clicks") {
+    auto f = open_shop();
+    q::Shop s(q::Shop::Kind::WeaponKing, f.eco, f.stock(0), wallet(10));
+    tap(s, In::Enter);
+    CHECK(!s.confirming());
+    CHECK_EQ(s.wallet().money, 10);
+    CHECK_EQ(s.take_sounds().size(), size_t{1});
+}
+
+TEST("game: shop: ammo for the owned weapon, limited by the magazine and money") {
+    auto f = open_shop();
+    auto w = wallet(1000);
+    w.inv.buy(f.eco, 1, 0);  // hood weapon level 1
+    w.inv.ammo[1] = f.eco.weapons[5].max_ammo - 3;
+    q::Shop s(q::Shop::Kind::WeaponKing, f.eco, f.stock(0), w);
+    tap(s, In::F2);
+    CHECK_EQ(s.slot(), 0);
+    CHECK(s.owns_selected());
+    CHECK_EQ(s.button_bar_frame(), 89);
+    tap(s, In::Enter);
+    CHECK(s.quantity_mode());
+    CHECK_EQ(s.button_bar_frame(), 91);
+    s.press(In::Right);
+    for (int i = 0; i < 60; ++i) s.frame(false, true);  // held: steps until the magazine is full
+    CHECK_EQ(s.quantity(), 3);
+    CHECK_EQ(s.price(), 3 * f.eco.weapons[5].ammo_price);
+    s.frame(false, false);
+    tap(s, In::Enter);
+    CHECK(s.confirming());
+    tap(s, In::Enter);
+    CHECK_EQ(s.wallet().inv.ammo[1], f.eco.weapons[5].max_ammo);
+    CHECK_EQ(s.wallet().money, 1000 - 3 * f.eco.weapons[5].ammo_price);
+    CHECK(!s.quantity_mode());
+}
+
+TEST("game: shop: front-gun rounds are sold per dollar, rounded up") {
+    auto f = open_shop();
+    auto w = wallet(3);
+    w.inv.ammo[5] = 0;
+    q::Shop s(q::Shop::Kind::WeaponKing, f.eco, f.stock(0), w);
+    tap(s, In::F6);
+    CHECK(s.owns_selected());  // the standard gun, level 1
+    tap(s, In::Enter);
+    const int per = f.eco.weapons[25].ammo_price;  // rounds per $1
+    s.press(In::Right);
+    for (int i = 0; i < 200; ++i) s.frame(false, true);
+    CHECK_EQ(s.quantity(), 3 * per);  // $3 buys three steps
+    CHECK_EQ(s.price(), 3);
+    s.frame(false, false);
+    tap(s, In::Left);
+    CHECK_EQ(s.quantity(), 2 * per);
+    CHECK_EQ(s.price(), 2);
+}
+
+TEST("game: shop: quantity repeat: a step at once, then about 20 frames, then one a frame") {
+    auto f = open_shop();
+    auto w = wallet(30000);
+    w.hull = 0;
+    q::Shop s(q::Shop::Kind::Repair, f.eco, f.stock(0), w);
+    tap(s, In::Enter);  // repair %
+    CHECK(s.quantity_mode());
+    s.press(In::Right);
+    s.frame(false, true);
+    CHECK_EQ(s.quantity(), 1);
+    int frames = 0;
+    while (s.quantity() == 1 && frames < 100) {
+        s.frame(false, true);
+        ++frames;
+    }
+    CHECK_EQ(frames, 21);
+    s.frame(false, true);
+    CHECK_EQ(s.quantity(), 3);
+}
+
+TEST("game: shop: repair percent, capped at 100 %, hull += 4 per percent") {
+    auto f = open_shop();
+    auto w = wallet(30000);
+    w.hull = 360;  // 90 %
+    q::Shop s(q::Shop::Kind::Repair, f.eco, f.stock(0), w);
+    CHECK_EQ(s.button_bar_frame(), 90);
+    tap(s, In::Enter);
+    s.press(In::Right);
+    for (int i = 0; i < 80; ++i) s.frame(false, true);
+    CHECK_EQ(s.quantity(), 10);
+    CHECK_EQ(s.price(), 10 * f.eco.repairs[0].unit_price);
+    s.frame(false, false);
+    tap(s, In::Enter);
+    tap(s, In::Enter);
+    CHECK_EQ(s.wallet().hull, 400);
+    CHECK_EQ(s.wallet().money, 30000 - 10 * f.eco.repairs[0].unit_price);
+    auto snd = s.take_sounds();
+    CHECK_EQ(std::count(snd.begin(), snd.end(), q::Shop::kSoundBuy), 2);  // HAHAHA twice
+}
+
+TEST("game: shop: repair percent limited by money") {
+    auto f = open_shop();
+    auto w = wallet(4 * f.eco.repairs[0].unit_price + 1);
+    w.hull = 0;
+    q::Shop s(q::Shop::Kind::Repair, f.eco, f.stock(0), w);
+    tap(s, In::Enter);
+    s.press(In::Right);
+    for (int i = 0; i < 80; ++i) s.frame(false, true);
+    CHECK_EQ(s.quantity(), 4);
+}
+
+TEST("game: shop: batteries, armour and nitro") {
+    auto f = open_shop();
+    q::Shop s(q::Shop::Kind::Repair, f.eco, f.stock(0), wallet(5000));
+    tap(s, In::F2);  // battery
+    tap(s, In::Right);
+    CHECK_EQ(s.slot(), 1);  // alkaline
+    CHECK_EQ(s.price(), f.eco.repairs[4].price);
+    tap(s, In::Enter);
+    tap(s, In::Enter);
+    CHECK_EQ(s.wallet().item_type[1], 2);
+    CHECK_EQ(s.wallet().item_amount[1], f.eco.repairs[4].capacity);
+    int money = 5000 - f.eco.repairs[4].price;
+    CHECK_EQ(s.wallet().money, money);
+    for (int i = 0; i < q::Shop::kFlashFrames; ++i) s.frame(false, false);
+    tap(s, In::Down);  // armour
+    CHECK_EQ(s.category(), 2);
+    tap(s, In::Enter);
+    tap(s, In::Enter);
+    CHECK_EQ(s.wallet().item_type[2], 1);
+    CHECK_EQ(s.wallet().item_amount[2], f.eco.repairs[6].capacity);
+    money -= f.eco.repairs[6].price;
+    CHECK_EQ(s.wallet().money, money);
+    for (int i = 0; i < q::Shop::kFlashFrames; ++i) s.frame(false, false);
+    tap(s, In::F4);  // nitro: a quantity up to the capacity
+    CHECK_EQ(s.button_bar_frame(), 89);
+    s.wallet().item_amount[3] = 1;
+    tap(s, In::Enter);
+    CHECK(s.quantity_mode());
+    s.press(In::Right);
+    for (int i = 0; i < 80; ++i) s.frame(false, true);
+    CHECK_EQ(s.quantity(), f.eco.repairs[9].capacity - 1);
+    s.frame(false, false);
+    tap(s, In::Enter);
+    tap(s, In::Enter);
+    CHECK_EQ(s.wallet().item_amount[3], f.eco.repairs[9].capacity);
+    CHECK_EQ(s.wallet().money, money - (f.eco.repairs[9].capacity - 1) * f.eco.repairs[9].unit_price);
+}
+
+TEST("game: shop: entering a bay recharges the battery for free") {
+    auto f = open_shop();
+    auto w = wallet(0);
+    w.item_type[1] = 3;
+    w.item_amount[1] = 2;
+    q::bay_entry_recharge(w, f.eco);
+    CHECK_EQ(w.item_amount[1], f.eco.repairs[5].capacity);
+    w.item_type[1] = 0;
+    w.item_amount[1] = 0;
+    q::bay_entry_recharge(w, f.eco);
+    CHECK_EQ(w.item_amount[1], 0);
+}
+
+TEST("game: shop: B7 fixed: F-key out of ammo mode cannot buy on credit") {
+    auto f = open_shop();
+    auto w = wallet(100);
+    w.inv.buy(f.eco, 0, 0);  // owns the roof gun level 1
+    q::Shop s(q::Shop::Kind::WeaponKing, f.eco, f.stock(0), w);
+    tap(s, In::Enter);  // ammo mode for the owned gun
+    CHECK(s.quantity_mode() && s.quantity_flag());
+    tap(s, In::F2);  // another category: a weapon costing more than $100
+    CHECK(!s.quantity_mode());
+    CHECK(!s.quantity_flag());  // the original keeps it set
+    CHECK(s.price() > 100);
+    tap(s, In::Enter);
+    CHECK(!s.confirming());
+    tap(s, In::Enter);
+    CHECK_EQ(s.wallet().money, 100);
+    CHECK_EQ(s.wallet().inv.level[1], 0);
+}
+
+TEST("game: shop: B8 fixed: no free armour from the nitro quantity mode") {
+    auto f = open_shop();
+    auto w = wallet(1000);
+    w.item_type[2] = 1;
+    w.item_amount[2] = 10;
+    q::Shop s(q::Shop::Kind::Repair, f.eco, f.stock(0), w);
+    tap(s, In::F4);
+    tap(s, In::Enter);
+    CHECK(s.quantity_mode());
+    tap(s, In::F3);  // armour
+    CHECK(!s.quantity_mode());
+    s.press(In::Right);  // (the original adds points at $0 a unit here)
+    for (int i = 0; i < 40; ++i) s.frame(false, true);
+    CHECK_EQ(s.quantity(), 0);
+    CHECK_EQ(s.slot(), 1);  // Right cycles the item instead
+    s.frame(false, false);
+    tap(s, In::Enter);  // armour at full price
+    CHECK(s.confirming());
+    CHECK_EQ(s.price(), f.eco.repairs[7].price);
+}
+
+TEST("game: shop: Esc leaves quantity mode first, then the shop") {
+    auto f = open_shop();
+    q::Shop s(q::Shop::Kind::Repair, f.eco, f.stock(0), wallet(100));
+    tap(s, In::Enter);
+    CHECK(s.quantity_mode());
+    tap(s, In::Escape);
+    CHECK(!s.quantity_mode());
+    CHECK(s.running());
+    tap(s, In::Escape);
+    CHECK(!s.running());
+}
