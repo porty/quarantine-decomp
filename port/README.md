@@ -110,8 +110,12 @@ empty slots get the original's "NO GAME SAVED" placeholder files, which the orig
   BSTOCK.ENC; entering recharges the battery for free. The exit bay's door animations (BAYLINK/BAYLKREV) play
   around the terminal. The battery (dry cells, alkaline, ni-cad) drains on hazard cells before the hull
   takes damage and recharges elsewhere; its digits flash white while draining.
-  Not yet: the fog
-  flash of the bomb job, the street hazards, bombers and launchers, the flying AI of PCITY/JCITY.
+  **Street objects** (actors_spec §6, `street_objects.cpp`): the map tags' spiked discs, hanging chain bombs,
+  balloon bombs, burning drums (the cab and the vehicles push them; rolling into a wall or the cab they burst)
+  and spike strips (two global phases that rise and fall with the clock), alone or in their two- and
+  three-object combinations; the invisible missile launchers (tags 51/55) and the drones (tags 50/53) that fly
+  down the road dropping walking mines. The cab and the vehicles set them off; shot or rammed they explode and
+  come back when their cell is probed again. Not yet: the fog flash of the bomb job, the flying AI of PCITY/JCITY.
   Sound: the 44 effects of the original (37 shipped) through a software mixer; the engine loop's pitch
   follows speed as in the original, and wall impacts and nitro play their effects.
 - **F5: asset viewer.** ←/→ steps through assets (IMG, ZZZ and the FLI animations, which play), ↑/↓ pages sprite frames, Tab switches images/sprites.
@@ -127,7 +131,7 @@ empty slots get the original's "NO GAME SAVED" placeholder files, which the orig
 | `src/core/` | `Indexed8` framebuffer and blit, VGA `Palette` (stores 6-bit values like the game), `Scene` and `Key`, `RetraceClock`, `PaletteFade` (the original's fades), `Config` (quarantine.ini parsing) |
 | `src/assets/` | `GameData` (case-insensitive file access), `ByteReader`, decoders: `img` (GIF/IMAGEX LZW), `lzss` (+ ZZZ), `spr`, `city` (MAP, BLK, COLLDAT, per-level DAT), `fare_text` (FARE*.ENC, MISSIL*.IMG, BAY*.DAT), `kpg` (bay door delta animations), `exe_image` (the LE executable's data object) |
 | `src/world/` | `Level` (one city's data), `BspBuilder` (MAKEBSP port), `Renderer`, fog `colormap`, fixed-point trig, `collision` (floor/roof heights, wall sweep) |
-| `src/game/` | Gameplay: `Player` (cab physics, collisions, height), `ObjectSystem` (slots, street pool, spawner), vehicle AI (`vehicle_ai.cpp`), pedestrians (`peds.cpp`), the player's weapons (`weapons.cpp`), effects and explosions (`effects.cpp`), enemy weapons (`enemy_weapons.cpp`), `ActorArt` (vehicle, ped and weapon sprites, part tables), `Cockpit` (CAB.IMG composite, HUD gauges, firing animations, windscreen splats, side windows, ticker, porthole), `GameState` (the campaign's globals), `FareSystem` (fares, progression, the mission state machine: `fares.cpp`, `missions.cpp`; their actors: `mission_actors.cpp`), `Shop` (the shop rules, BSTOCK.ENC), `save_game` (the original's save image: capture and apply), `UiText` (strings read from SKIPIT.EXE) |
+| `src/game/` | Gameplay: `Player` (cab physics, collisions, height), `ObjectSystem` (slots, street pool, spawner), vehicle AI (`vehicle_ai.cpp`), pedestrians (`peds.cpp`), the player's weapons (`weapons.cpp`), effects and explosions (`effects.cpp`), enemy weapons (`enemy_weapons.cpp`), the map-tag street objects (`street_objects.cpp`), `ActorArt` (vehicle, ped and weapon sprites, part tables), `Cockpit` (CAB.IMG composite, HUD gauges, firing animations, windscreen splats, side windows, ticker, porthole), `GameState` (the campaign's globals), `FareSystem` (fares, progression, the mission state machine: `fares.cpp`, `missions.cpp`; their actors: `mission_actors.cpp`), `Shop` (the shop rules, BSTOCK.ENC), `save_game` (the original's save image: capture and apply), `UiText` (strings read from SKIPIT.EXE) |
 | `src/frontend/` | `GameFlow` (the top-level scene: attract, menu, level start, playing, game over, ending), `Sequence` (scripted screens on the 70 Hz retrace / 19 Hz tick clocks), `scripts` (the logos, title, slides, game over, WAIT and ending scripts), `StoryScroller`, `OptionsMenu`, `SaveLoadMenu` (the save/load screens), `SaveSlots` (the SAVEn.GAM files) |
 | `src/viewer/` | Scenes: `AssetViewer`, `CityViewer`, `DriveScene` with its sub-scenes `MapScreen` (the overview map), `ExitTerminal` and `BayScene` (the repair and weapon shops, `ShopPainter`). Independent of SDL. |
 | `src/audio/` | VOC samples, software `Mixer`, `SoundBank` (the game's effect table, engine loop) |
@@ -147,7 +151,7 @@ has no SDL dependency. It draws into a 320x200 `Indexed8` and a `Palette`.
 3. ~~Driving: cab physics and collisions, cockpit (`CAB.IMG`) and split-screen HUD~~, ~~message ticker,
    passenger porthole~~ (not yet: the side-view uzi, the game-over bullet holes)
 4. ~~Object system and road traffic~~, ~~pedestrians~~, ~~weapons and enemy attacks~~, ~~fares, missions, the
-   overview map, the exit terminal and zone progression~~, then street objects (hazards, bombers, launchers),
-   the flying AI, the fog flash
+   overview map, the exit terminal and zone progression~~, ~~street objects (hazards, drones, launchers)~~,
+   then the flying AI, the fog flash
 5. Front end: ~~menus~~, ~~bay and shop screens (`.KPG`)~~, ~~the ending~~, ~~save games~~ (the map heap address still to be measured in DOSBox), ~~FLI playback~~, ~~sound effects
    (VOC)~~, CD music

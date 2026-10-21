@@ -335,18 +335,18 @@ Table (125 entries). "Opaque" means the port has no `Think` for this function (�
 |---|---|---|---|
 | 0 | 0x8b2e8 | 0x1b3ec ped_think | `Ped` |
 | 1 | 0x8b2ec | 0x1d1bc ped_dropper_gen_think | `DropperGen` |
-| 2 | 0x8b2f0 | 0x1d2b0 ped_dropper_gen_init | `TagInit`/`TagStub` for tag 40 |
+| 2 | 0x8b2f0 | 0x1d2b0 ped_dropper_gen_init | `TagInit` for tag 40 |
 | 3 | 0x8b2f4 | 0x1d318 ped_jumper_gen_think | `JumperGen` |
-| 4 | 0x8b2f8 | 0x1d474 ped_jumper_gen_init | `TagInit`/`TagStub` for tag 37 |
-| 5 | 0x8b2fc | 0x1df04 ped_spawn_corpse | `TagInit`/`TagStub` for tags 31,32 |
-| 6 | 0x8b300 | 0x1df98 ped_spawn_manhole | `TagInit`/`TagStub` for tag 41 |
-| 7 | 0x8b304 | 0x1e020 ped_spawn_walker | `PedWalker`; `TagInit`/`TagStub` for tags 42,45 |
+| 4 | 0x8b2f8 | 0x1d474 ped_jumper_gen_init | `TagInit` for tag 37 |
+| 5 | 0x8b2fc | 0x1df04 ped_spawn_corpse | `TagInit` for tags 31,32 |
+| 6 | 0x8b300 | 0x1df98 ped_spawn_manhole | `TagInit` for tag 41 |
+| 7 | 0x8b304 | 0x1e020 ped_spawn_walker | `PedWalker`; `TagInit` for tags 42,45 |
 | 8 | 0x8b308 | 0x1e1a8 ped_spawn_pavement_walker | `PedPavement` |
-| 9 | 0x8b30c | 0x1e430 ped_spawn_stander | `PedStander`; `TagInit`/`TagStub` for tag 43 |
-| 10 | 0x8b310 | 0x1e4c0 ped_spawn_gunman | `TagInit`/`TagStub` for tag 36 |
+| 9 | 0x8b30c | 0x1e430 ped_spawn_stander | `PedStander`; `TagInit` for tag 43 |
+| 10 | 0x8b310 | 0x1e4c0 ped_spawn_gunman | `TagInit` for tag 36 |
 | 11 | 0x8b314 | 0x1e540 ped_spawn_gunman_group | — (Opaque) |
-| 12 | 0x8b318 | 0x1e62c fare_ped_spawn | `TagInit`/`TagStub` for tags 60,61,62,63 |
-| 13 | 0x8b31c | 0x1e6a4 ped_spawn_lurker | `TagInit`/`TagStub` for tag 44 |
+| 12 | 0x8b318 | 0x1e62c fare_ped_spawn | `TagInit` for tags 60,61,62,63 |
+| 13 | 0x8b31c | 0x1e6a4 ped_spawn_lurker | `TagInit` for tag 44 |
 | 14 | 0x8b320 | 0x20dd4 madmob_spawner_think | `MobSpawner` (kind mad mob) |
 | 15 | 0x8b324 | 0x3ec30 fog_flash_a_unused | — (Opaque) |
 | 16 | 0x8b328 | 0x3ed04 fog_flash_a_init_unused | — (Opaque) |
@@ -355,46 +355,46 @@ Table (125 entries). "Opaque" means the port has no `Think` for this function (�
 | 19 | 0x8b334 | 0x17aa0 enemy_vehicle_think | `Vehicle` |
 | 20 | 0x8b338 | 0x2d114 cockpit_overlay_think | `System` (slot 49) |
 | 21 | 0x8b33c | 0x4c640 street_slot_idle | `StreetIdle` |
-| 22 | 0x8b340 | 0x4c6c8 cityobj_think_a | — (Opaque) |
-| 23 | 0x8b344 | 0x4c758 cityobj_spawn_a | `TagInit`/`TagStub` for tags 1,2,3 |
-| 24 | 0x8b348 | 0x4c8e0 cityobj_pole_think | — (Opaque) |
-| 25 | 0x8b34c | 0x4c9f4 cityobj_pole_spawn | `TagInit`/`TagStub` for tags 7,8,9 |
-| 26 | 0x8b350 | 0x4cabc cityobj_post_think | — (Opaque) |
-| 27 | 0x8b354 | 0x4cb54 cityobj_post_spawn | `TagInit`/`TagStub` for tags 10,11,12 |
-| 28 | 0x8b358 | 0x4ccd4 cityobj_pushable_think | — (Opaque) |
-| 29 | 0x8b35c | 0x4ceec tag_barrel_init | `TagInit`/`TagStub` for tags 4,5,6 |
+| 22 | 0x8b340 | 0x4c6c8 cityobj_think_a | `Disc` |
+| 23 | 0x8b344 | 0x4c758 cityobj_spawn_a | `TagInit` for tags 1,2,3 |
+| 24 | 0x8b348 | 0x4c8e0 cityobj_pole_think | `HangBomb` |
+| 25 | 0x8b34c | 0x4c9f4 cityobj_pole_spawn | `TagInit` for tags 7,8,9 |
+| 26 | 0x8b350 | 0x4cabc cityobj_post_think | `Balloon` |
+| 27 | 0x8b354 | 0x4cb54 cityobj_post_spawn | `TagInit` for tags 10,11,12 |
+| 28 | 0x8b358 | 0x4ccd4 cityobj_pushable_think | `Barrel` |
+| 29 | 0x8b35c | 0x4ceec tag_barrel_init | `TagInit` for tags 4,5,6 |
 | 30 | 0x8b360 | 0x4cf98 rooftop_dropper_think | `MolotovThrower` |
-| 31 | 0x8b364 | 0x4d0e8 rooftop_dropper_setup | `TagInit`/`TagStub` for tag 39 |
+| 31 | 0x8b364 | 0x4d0e8 rooftop_dropper_setup | `TagInit` for tag 39 |
 | 32 | 0x8b368 | 0x4d2a0 thrown_obj_think | `ThrownObject` |
 | 33 | 0x8b36c | 0x4d4a0 city_gun_turret_think | `CityTurret` |
 | 34 | 0x8b370 | 0x4db28 citygun_bullet_think | `CitygunBullet` |
-| 35 | 0x8b374 | 0x4dd90 launcher_think | — (Opaque) |
-| 36 | 0x8b378 | 0x4df6c tag_launcher_init | `TagInit`/`TagStub` for tags 51,55 |
+| 35 | 0x8b374 | 0x4dd90 launcher_think | `Launcher` |
+| 36 | 0x8b378 | 0x4df6c tag_launcher_init | `TagInit` for tags 51,55 |
 | 37 | 0x8b37c | 0x4e0c8 wallgun_think | — (Opaque) |
 | 38 | 0x8b380 | 0x4e2e0 wallgun_setup | — (Opaque) |
 | 39 | 0x8b384 | 0x4e370 tracer_think | `EnemyTracer` |
 | 40 | 0x8b388 | 0x4e430 toilet_think | `Toilet` |
-| 41 | 0x8b38c | 0x4e574 toilet_setup | `ToiletInit`; `TagInit`/`TagStub` for tag 54 |
-| 42 | 0x8b390 | 0x4e6d4 spikes_think | — (Opaque) |
-| 43 | 0x8b394 | 0x4e780 tag_spikes_init | `TagInit`/`TagStub` for tags 13,14,15,16,17,18 |
-| 44 | 0x8b398 | 0x4e870 tag_spikes2_init | `TagInit`/`TagStub` for tags 21,22 |
-| 45 | 0x8b39c | 0x4e8bc tag_spikes3_init | `TagInit`/`TagStub` for tags 27,28 |
-| 46 | 0x8b3a0 | 0x4e918 tag_barrels2_init | `TagInit`/`TagStub` for tag 20 |
-| 47 | 0x8b3a4 | 0x4e944 tag_discs2_init | `TagInit`/`TagStub` for tag 19 |
-| 48 | 0x8b3a8 | 0x4e970 tag_balloons2_init | `TagInit`/`TagStub` for tag 23 |
-| 49 | 0x8b3ac | 0x4e99c tag_hangbombs2_init | `TagInit`/`TagStub` for tag 24 |
-| 50 | 0x8b3b0 | 0x4e9c8 tag_spikes_disc_init | `TagInit`/`TagStub` for tags 29,30 |
-| 51 | 0x8b3b4 | 0x4ea2c tag_disc_spike_disc_init | `TagInit`/`TagStub` for tags 25,26 |
+| 41 | 0x8b38c | 0x4e574 toilet_setup | `ToiletInit`; `TagInit` for tag 54 |
+| 42 | 0x8b390 | 0x4e6d4 spikes_think | `Spikes` |
+| 43 | 0x8b394 | 0x4e780 tag_spikes_init | `TagInit` for tags 13,14,15,16,17,18 |
+| 44 | 0x8b398 | 0x4e870 tag_spikes2_init | `TagInit` for tags 21,22 |
+| 45 | 0x8b39c | 0x4e8bc tag_spikes3_init | `TagInit` for tags 27,28 |
+| 46 | 0x8b3a0 | 0x4e918 tag_barrels2_init | `TagInit` for tag 20 |
+| 47 | 0x8b3a4 | 0x4e944 tag_discs2_init | `TagInit` for tag 19 |
+| 48 | 0x8b3a8 | 0x4e970 tag_balloons2_init | `TagInit` for tag 23 |
+| 49 | 0x8b3ac | 0x4e99c tag_hangbombs2_init | `TagInit` for tag 24 |
+| 50 | 0x8b3b0 | 0x4e9c8 tag_spikes_disc_init | `TagInit` for tags 29,30 |
+| 51 | 0x8b3b4 | 0x4ea2c tag_disc_spike_disc_init | `TagInit` for tags 25,26 |
 | 52 | 0x8b3b8 | 0x4ea70 tag_combo_unused | — (Opaque) |
-| 53 | 0x8b3bc | 0x4ecdc bomber_think | — (Opaque) |
-| 54 | 0x8b3c0 | 0x4edf0 bomber_setup | `TagInit`/`TagStub` for tags 50,53 |
-| 55 | 0x8b3c4 | 0x4f07c bomb_think | — (Opaque) |
+| 53 | 0x8b3bc | 0x4ecdc bomber_think | `Drone` |
+| 54 | 0x8b3c0 | 0x4edf0 bomber_setup | `TagInit` for tags 50,53 |
+| 55 | 0x8b3c4 | 0x4f07c bomb_think | `DroneBomb` |
 | 56 | 0x8b3c8 | 0x4f1fc missile_launcher_think | `MissileGun` |
 | 57 | 0x8b3cc | 0x31210 player_think | `System` (slot 0) |
 | 58 | 0x8b3d0 | 0x32324 tossed_package_think | `TossedPackage` |
-| 59 | 0x8b3d4 | 0x177ac tagspawn_vehicle_parked | `TagInit`/`TagStub` for tag 34 |
-| 60 | 0x8b3d8 | 0x1788c tagspawn_vehicle_wreck | `TagInit`/`TagStub` for tag 33 |
-| 61 | 0x8b3dc | 0x17920 tagspawn_vehicle_random | `TagInit`/`TagStub` for tag 35 |
+| 59 | 0x8b3d4 | 0x177ac tagspawn_vehicle_parked | `TagInit` for tag 34 |
+| 60 | 0x8b3d8 | 0x1788c tagspawn_vehicle_wreck | `TagInit` for tag 33 |
+| 61 | 0x8b3dc | 0x17920 tagspawn_vehicle_random | `TagInit` for tag 35 |
 | 62 | 0x8b3e0 | 0x2161c enemy_fireball_think | `Fireball` |
 | 63 | 0x8b3e4 | 0x217b4 rear_blob_think_unused | — (Opaque) |
 | 64 | 0x8b3e8 | 0x21a38 plasma_shell_think | `PlasmaShell` |
@@ -451,8 +451,8 @@ Table (125 entries). "Opaque" means the port has no `Think` for this function (�
 | 115 | 0x8b4b4 | 0x3d9b0 explosion_think_c | `ExplosionC` |
 | 116 | 0x8b4b8 | 0x4f524 toilet_spawner_think | `ToiletSpawner` |
 | 117 | 0x8b4bc | 0x49778 boss_plasma_think | — (Opaque) |
-| 118 | 0x8b4c0 | 0x48cd4 tagspawn_hover_flyer | `TagInit`/`TagStub` for tag 48 |
-| 119 | 0x8b4c4 | 0x49894 tagspawn_blimp | `TagInit`/`TagStub` for tag 38 |
+| 118 | 0x8b4c0 | 0x48cd4 tagspawn_hover_flyer | `TagInit` for tag 48 |
+| 119 | 0x8b4c4 | 0x49894 tagspawn_blimp | `TagInit` for tag 38 |
 | 120 | 0x8b4c8 | 0x46448 random_explosions_think | `RandomExplosions` |
 | 121 | 0x8b4cc | 0x2053c ped13_gen_think_unused | — (Opaque) |
 | 122 | 0x8b4d0 | 0x3547c dac_set_main_palette | — (Opaque) |
@@ -469,15 +469,16 @@ Table (125 entries). "Opaque" means the port has no `Think` for this function (�
 | `Free`, slots 0..9 and 30..49 | −1 (`0xffffffff`) |
 | `Free` or `StreetIdle`, slots 10..29 | 21 (`street_slot_idle`). The pool slots must never be free in the original, because a load does not rerun `level_spawn_core_objects` (§3.4). |
 | `System`, by slot | 0 → 57 `player_think`; 1 → 105 `particles_think`; 2 → 110 `anim_textures_think`; 3 → 99 `smoke_puffs_think`; 48 → 108 `render_view_cells`; 49 → 20 `cockpit_overlay_think` |
-| `TagInit` / `TagStub` | the index of `0x85d64[tag].fn` (12-byte records: u32 fn, u16 variant). Tag → index: 1-3 → 23, 4-6 → 29, 7-9 → 25, 10-12 → 27, 13-18 → 43, 19 → 47, 20 → 46, 21-22 → 44, 23 → 48, 24 → 49, 25-26 → 51, 27-28 → 45, 29-30 → 50, 31-32 → 5, 33 → 60, 34 → 59, 35 → 61, 36 → 10, 37 → 4, 38 → 119, 39 → 31, 40 → 2, 41 → 6, 42 → 7, 43 → 9, 44 → 13, 45 → 7, 48 → 118, 50 → 54, 51 → 36, 53 → 54, 54 → 41, 55 → 36, 60-63 → 12. |
+| `TagInit` | the index of `0x85d64[tag].fn` (12-byte records: u32 fn, u16 variant). Tag → index: 1-3 → 23, 4-6 → 29, 7-9 → 25, 10-12 → 27, 13-18 → 43, 19 → 47, 20 → 46, 21-22 → 44, 23 → 48, 24 → 49, 25-26 → 51, 27-28 → 45, 29-30 → 50, 31-32 → 5, 33 → 60, 34 → 59, 35 → 61, 36 → 10, 37 → 4, 38 → 119, 39 → 31, 40 → 2, 41 → 6, 42 → 7, 43 → 9, 44 → 13, 45 → 7, 48 → 118, 50 → 54, 51 → 36, 53 → 54, 54 → 41, 55 → 36, 60-63 → 12. |
 | `MobSpawner` | by kind (+0x3e): mad mob 14, zombies 114, football 112, zoo 113 |
 | `Opaque` | `orig_think` unchanged |
 | every other `Think` | the single index in the table above |
 
-A `TagStub` record must leave the original's init in a state it can run. Write it the way
+A `TagInit` record must leave the original's init in a state it can run. Write it the way
 `map_tag_spawn_actor` 0x253e8 leaves a fresh tag: x and y = the cell origin, `+0x24 = −1`, `+0x34` = variant,
 `+0x48 = 1`, `+0x6c` = the cell pointer. When the original loads it, the init runs on the next frame and
-creates the real object.
+creates the real object. (Before the street objects were ported, the port held unported tags in a placeholder
+`TagStub` that was written the same way; every tag with an init function now runs it.)
 
 **Reading (index → port):**
 
@@ -486,7 +487,6 @@ creates the real object.
   cell's tag for `TagInit`. If the record has no tag cell, take the first tag in the list above.
 - 106 `particles_init_think` in slot 1, or 109 `player_spawn_think` in slot 0: `System`. These are the
   first-frame thinks; a save can only hold them if it was made before the first frame ran.
-- An index whose function is a tag init that the port does not run: `TagStub` with that tag.
 - Any other index the port lacks: `Opaque`, with `orig_think = index` (§4.4).
 
 ### 2.4 Pointers in the save
@@ -846,7 +846,7 @@ port and from synthetic data. One test is ready for real saves.
 4. **Description:** encoding round trip; 17-character limit; byte 40 of the file is 0x00; lower case is
    upper-cased; other characters are dropped.
 5. **Think mapping:**
-   - every port `Think` maps to an index and back (System per slot, MobSpawner per kind, TagInit/TagStub per
+   - every port `Think` maps to an index and back (System per slot, MobSpawner per kind, TagInit per
      tag);
    - every index 0..124 maps to some port value (Opaque included);
    - 125 and above are rejected.
@@ -982,7 +982,7 @@ Tests: `port/tests/test_save_game.cpp` (all ten points of §4.7; point 10 runs w
   slot is not reset. A System index in a foreign slot is kept as `Opaque`. Index 41 loads as `ToiletInit`; 7 and 9
   load as the tag init (`TagInit`) when the record's cell holds tag 42/45 or 43, otherwise as the ambient
   `PedWalker`/`PedStander`. Every other tag-init index loads as `TagInit` with the cell's tag (or the first tag that
-  uses it); the port's `run_tag_init` then turns unported ones into `TagStub` on the first frame, like a fresh tag.
+  uses it); the port's `run_tag_init` then runs it on the next frame, like a fresh tag.
 - **Respawned slots.** `ObjectSystem` marks a slot in `obj_spawn`, `street_pool_alloc`, the map-tag spawner, the
   ambient vehicle and ped spawners, `ped_init`, `kill` and `release`; `level_start` marks all, `load_reset` clears all.
 - **Load bugs.** Fixed, as proposed in §4.5 (neither changes a file): the saved `fares_field` is kept, and the rubble

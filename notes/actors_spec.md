@@ -2808,7 +2808,7 @@ cab hit (class 0):
       if enemy_side_of_player(slot) == 1: sound_play(0x10)       // only when it is ahead
       +0x4a = word 0x8ec90 (cab heading a16); +0x4c = (speed >> 2) + 16
       analog_throttle = 0; speed = speed - (speed >> 1); vx8 = vy8 = 0
-      dword 0x9381a = old_speed << 8            // **GUESS** at intent: speed_fx is rewritten from the pre-halving speed
+      dword 0x9381a = speed << 8                // the halved speed, re-read from the word (§8.1)
 ```
 
 #### Spike strip (class 8): think 0x4e6d4, hit 0x4e67c
@@ -3052,7 +3052,7 @@ drone_bomb_think 0x4f07c:
    +0x52 += fps_mul[4] (wrap 360); draw_emissile_16dir(1)
    if projectile_move_and_hit(2): frame = 0; think = explosion_think       // it can hit street objects
    else if obj_touches_player(): think = explosion_think; frame = 0; player_bump_start(0);
-                                player_take_damage(enemy_dmg[7])
+                                player_take_damage(enemy_dmg[8])   // word 0xa9170 (§8.1)
    else if z >= get_ground_height(x,y,z): z = ground; frame = 0; think = explosion_think_b
 ```
 
@@ -3179,6 +3179,16 @@ Key: V = vehicle (class 3, §3-4), P = pedestrian (class 4, §5), S = street obj
   - §5.2 the ledge rule also applies to type 2: a body thrown more than 30 units above the ground (state 7) becomes type 14 and screams again.
   - §5.8 the fare spawner 0x1e62c calls `ped_place_on_pavement` without a map lookup, so it uses the cur_road_type left by the previous lookup (usually another actor's cell).
 - **names_core `view_heading` 0x9387a.** That label is the dword whose **high** word 0x9387c is the view heading. The low word 0x9387a is a scratch value (|depth|/32 of the current actor, §4.2).
+- **§6 corrections found while porting the street objects** (checked in the disassembly; the port is `port/src/game/street_objects.cpp`):
+  - `player_collide_objects` 0x26c48: classes without a handler (1, 2, 9, anything above 10, and −1/99 read as unsigned) jump to 0x26d23, the loop's increment. They are **passed over**, so a slot behind them can still react; only the classes 0, 3..8 and 10 end the loop (driving_spec §4.5 said the first overlapping slot always ends it).
+  - `player_hit_pushable` 0x4dcc4: `speed_fx` is rewritten from the **halved** speed. The code stores the new speed word, then re-reads dword 0x9381a >> 16 before the `<< 8` (the GUESS "old_speed << 8" is wrong). `player_bump_update(1)`'s argument is ignored: it is one extra bump step.
+  - Drone bomb 0x4f07c: the damage is dword 0xa916e >> 16 = word **0xa9170, index 8** (weapons_spec §3.11 is right; §6.3 said index 7 before this correction).
+  - Drone bomb, **BUG**: in its first frame `projectile_move_and_hit` finds the drone that dropped it. The drone is in the street pool with radius 16 and state 1, and has moved only one step (fps_div[48], about 20 units, less than 10 + 16); its +0x42 is stale (never set), so the z ranges overlap too. Every tag-53 bomb therefore bursts at once beside its drone. Tag 53 is in no map, so the shipped game never shows it. The port keeps it.
+  - Spike strips: `spikes_setup` 0x4e7f4 does not touch +0x34, so the hit cooldown starts at what the init left there: the lane 0..2 for tags 13..18 (after the phase-B fold), the variant 0/1 for tags 21/22/27/28, 0 for extras (a stale value in the original). Harmless (at most 2 frames).
+  - Combination tags: `obj_place_in_lane` takes the lane in EDX, which the Watcom callee preserves across the setup call: 0x4e870 places itself in lane 1 (EDX = 1 from the `spikes_setup` call), 0x4ea2c in lane 2 and 0x4e9c8 in lane 0, as the table in §6.2 says. The balloons of tag 23 use `obj_place_in_lane`, not `obj_place_offset3`.
+  - Molotov thrower init: the test is `rt != 1 && (rt & 2) != 0` (0x4d11b `xor ch, dh` clears the high byte). All seven tag-39 cells of CITY are on E-W roads (type 2), so **CITY's throwers never appear**; in the other zones 2 of 5 (KCITY, type 1), 1 of 3 (JCITY, type 9) and 3 of 3 (WCITY, type 13) do.
+  - `collide_street_objects` 0x15658, class 0: `hp -= 2` takes a still drum (hp 2) to 0, so a vehicle that touches a still drum makes it burst on the drum's next think rather than roll. A rolling one (+0x4c ≠ 0) bursts and costs the vehicle 5. Classes without a case continue the loop, like the cab's.
+  - The "wall gun" 0x4e0c8 / 0x4e2e0 (§6.2 unused code, weapons_spec §3.4) has no creator: the only references are the save think table (0x8b2e8 entries 37/38) and 0x4e2e0's own `mov eax, 0x4e0c8`. Not ported; a save holding it stays opaque.
 
 ### 8.2 Name cross-reference
 

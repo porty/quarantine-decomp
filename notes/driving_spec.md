@@ -584,12 +584,14 @@ For each of the 20 street-pool slots (indices at word 0x930f8 + 2i): skip the sl
 - the cab: [cam.x−32, cam.x+32] × [cam.y−32, cam.y+32] × [cam.z−10, cam.z+10];
 - the object: centre (+8, +0xc, +4) with half-sizes r = word +0x3e in x and y, and h = word +0x42 in z.
 
-The cab is a **64×64×20 box**. The **first** overlapping slot dispatches on its class (word +0x24,
-table 0x26c1c) and the function returns:
+The cab is a **64×64×20 box**. The **first** overlapping slot whose class has a handler dispatches
+on it (word +0x24, table 0x26c1c) and the function returns. Classes 1, 2, 9, above 10 and the
+negative ones (−1 before init, compared unsigned) go to 0x26d23, the loop's increment: they are passed
+over and the next slot is tested (actors_spec §8.1). The handlers:
 
 | class | handler | effect on the cab |
 |---|---|---|
-| 0 | `player_hit_pushable` 0x4dcc4 | If the object is still (+0x4c == 0): it gets heading = car heading and speed (speed>>2)+16. Cab: `speed = speed − (speed>>1)`, vx8 = vy8 = 0, analog_throttle = 0, sound 0x10 if the object is ahead. Otherwise: object hp (+0x46) = 0 and `player_take_damage(12)`. |
+| 0 | `player_hit_pushable` 0x4dcc4 | If the object is still (+0x4c == 0): it gets heading = car heading and speed (speed>>2)+16. Cab: `speed = speed − (speed>>1)`, speed_fx = the new speed << 8, vx8 = vy8 = 0, analog_throttle = 0, sound 0x10 if the object is ahead. Otherwise: object hp (+0x46) = 0, `player_take_damage(12)` and one extra `player_bump_update`. |
 | 3 | `player_hit_vehicle` 0x14a6c | below |
 | 4 | `player_hit_ped` 0x1dcd4 | Pedestrian. The cab's speed is untouched. A ped in state 0xb calls `player_hit_knockback` 0x142c8. |
 | 5 | `cityobj_hit` 0x4c65c | explodes: `player_take_damage(word 0xa9166)`, bump(0), **jump(0x1e)** |
