@@ -527,8 +527,11 @@ HUD stay as they were; only the 3D view area is re-blitted with the message.
 
 **BUG** (B5): neither the pause nor the in-game menu resets the tick window, so the next fps sample includes
 the whole pause: `fps_measure` drops for up to 4 frames (bigger per-frame steps), and `game_seconds`
-(total ticks × 5/91) jumps by the paused time, which advances mission clocks and the fare timer. **GUESS** on
-how visible this is. The port counts game seconds from simulated frames and does not reproduce it.
+(total ticks × 5/91) jumps by the paused time. `per_second_update` and the mission clock act once per change
+of `game_seconds` (`fares_missions_spec.md` units), so the jump costs them only one second; anything that
+reads `game_seconds` as a value sees the whole pause. **GUESS**: the visible effect is a short lurch after
+resuming. The bay restores the window (§5.2 Restore step 10); pause and menu do not. The port counts game
+seconds from simulated frames and does not reproduce it.
 
 ### 4.3 Game over (`game_main` 0x10704, `game_state` 2)
 
@@ -925,14 +928,194 @@ anywhere.
 ---------------------------------------------------------------------------------------------------
 ## 7. Port design
 
-(section pending)
+### 7.1 Principles
+
+- **No blocking loops.** Every `while (...) spin` above becomes a state machine stepped from
+  `Scene::update(keys, dt)`: the web build runs from SDL callbacks, and the engine must stay headless-testable.
+- **Original clocks.** Front-end screens advance a `RetraceClock` (new, `core/retrace_clock.h`) that turns
+  `dt` into whole 70 Hz retraces and 19 Hz ticks (both accumulated from the same real time). Every duration
+  in sections 1..6 is given in retraces or ticks; use those, not seconds. In particular FLIs are paced at
+  `max(1, speed·18/60)` ticks per frame (§0.6), not `FliDecoder::seconds_per_frame()`.
+- **Fades** are a `PaletteFade` (new, `core/fade.h/.cpp`): `start_in(target)`, `start_out(from)`,
+  `bool step()` (one step of §0.3), `const Palette& current()`, stepped every 2 retraces. Screens render their
+  `Indexed8` and hand `current()` to the platform.
+- **Screen sequences.** Most screens are fixed scripts. A small `Sequence` (new, `frontend/sequence.h/.cpp`)
+  plays a list of steps: `Image(name, palette slot)`, `FadeIn`, `FadeOut`, `Blank`, `WaitRetraces(n)`,
+  `WaitTicks(n)`, `WaitKey`, `Voc(name)` / `WaitVoc`, `Sound(id)`, `Fli(name, loops, skippable, voc)`,
+  `Kpg(base, name)`, `Call(fn)`. Each step reports done/skipped, so the logos, title, slides, game over,
+  wait screen, ending and bay doors are data, and a test can step them headless and count retraces.
+- **Keys.** A "press any key" step accepts only a `key_down` that arrives after the step started (fixes B6).
+  Menus act on `key_down` events, so no press is lost (fixes B1). Held-key reads (shop quantity Left/Right)
+  use `KeyState`.
+
+### 7.2 Scene structure
+
+```
+GameFlow : Scene                          (new, frontend/game_flow.h/.cpp; game_main's state machine)
+  phase Attract   -> Sequence: logos, then loop { title FLI, slideshow(0), StoryScroller(0) }   §1
+  phase Menu      -> OptionsMenu (in_game flag) -> SaveLoadMenu (save | load)                  §2, §3
+  phase LevelStart-> Sequence: WAIT.IMG fade in; construct/load level (one update); fade out;
+                     DriveScene fades the zone palette in                                         §4.5
+  phase Playing   -> DriveScene (owned by GameFlow, kept alive behind the in-game menu)
+                       sub-scenes: MapScreen, ExitTerminal (existing), BayScene (new, §5)
+                       requests to GameFlow: Menu, GameOver, Ending, Quit
+  phase GameOver  -> Sequence: FOLDERF5, 120 retraces, FOLDERF6 + sound 13, 20 retraces, key     §4.3
+  phase Ending    -> Sequence: END.FLI, slideshow(1), StoryScroller(1), CRED1..4                 §6
+  phase Quit      -> the platform ends the app
+```
+
+`GameFlow` holds the original's flags: `loaded_game` (word 0x864e2), `next_zone` (word 0x864e4) and
+`game_state`. A menu `New Game` calls `DriveScene::new_game(1)` (overlay 1); `Load Game` loads into a fresh
+DriveScene and starts it paused; `leave_scity` goes through LevelStart with overlay 3; zone 4's tunnel exit
+requests the Ending.
+
+**BayScene** is a DriveScene sub-scene like `MapScreen` and `ExitTerminal` (it needs the inventory, cash and
+player and returns to driving): phases DoorIn (BAYS0001 + BAYS.KPG, sound 17) → Shop (70 Hz) → DoorOut
+(BAYS0033 + BAYR.KPG, sound 17) → Done. Palette highlights edit a copy of the screen palette. On Done
+DriveScene clears `target_kind` unless it is 2, refreshes the porthole and the cockpit weapon overlay and
+restarts the engine sound. ExitTerminal gets the same door Sequence with BAYL0001/BAYLINK.KPG and
+BAYL0033/BAYLKREV.KPG.
+
+**DriveScene changes:**
+- Esc (with the §2.5 conditions) requests the menu instead of quitting; P pauses (§4.2: freeze the simulation,
+  draw the paused lines through the windscreen, any fresh key resumes); `captures_escape()` becomes always
+  true for GameFlow's scenes.
+- New game shows overlay 1 (WELCOME TO QUARANTINE / PRESS ANY KEY TO START), next zone overlay 3, loaded game
+  starts paused (§4.1).
+- player_state 0..4 with the intro and death cameras (`driving_spec.md` §0, §5) replace the port's
+  3-second GAME OVER timer; state 4 requests GameOver.
+- `leave_scity()` for zone 4 requests the Ending instead of `new_game(1)`.
+- Door events open BayScene; remove the B key and `set_nitro_count(3)`; model the battery (§5.10).
+- Debug-only behaviour (keys 1-6 switch city, F5/F6/F7 scene switching) moves behind `--debug`.
+
+### 7.3 New and changed files
+
+| file | contents | tests (headless) |
+|---|---|---|
+| `core/retrace_clock.h` | dt → retraces (70 Hz) and ticks (19 Hz) | tick/retrace counts for given dt sequences |
+| `core/fade.h/.cpp` | `PaletteFade` (§0.3) | 63 → 7 steps, 62 → 14 steps, fade-out symmetry |
+| `assets/kpg.h/.cpp` | `decode_kpg(base, file)` → 33 frames with the three-page ring (`images.md` §3) | last frame == BAYS0033 / BAYS0001 / BAYL0033 / BAYL0001, pinned to `tools/qimg.py` |
+| `frontend/sequence.h/.cpp` | the step player of §7.1 | logo/game-over/ending step timings |
+| `frontend/attract.h/.cpp` | logo, title, slideshow steps | slideshow 38-tick hold, key returns to the title |
+| `frontend/story_scroller.h/.cpp` | glow tables, `draw_frame`, the scroller screen | 13-line window, end detection: 687 / 345 steps (needs the exe) |
+| `frontend/options_menu.h/.cpp` | §2 | disabled items skipped; Resume default in game |
+| `frontend/save_menu.h/.cpp` | §3 UI | browse/edit/confirm state machine, 17-char limit |
+| `game/save_game.h/.cpp` | the file format (`save_format_spec.md`) | round trip |
+| `game/shop.h/.cpp` | the shop model of §5.4..5.8 (no drawing) | prices vs GAME.ENC, stock per zone, quantity caps, B7 fixed |
+| `viewer/bay_scene.h/.cpp` | §5.2 and §5.3 | headless purchase run |
+| `frontend/game_flow.h/.cpp` | §7.2 | new game → playing; game over → menu; ending → menu |
+| `game/ui_text.h/.cpp` | add the front-end strings of §7.4 | counts and structure only |
+| `audio/sound_bank` | `play_stream(name)` for EXPLO1/HYPNO/QTITLE (whole-file `decode_voc` is fine) with a `playing()` query for `WaitVoc` | |
+| `platform/config.h/.cpp` | §8.3 | parse tests (engine side if kept SDL-free) |
+| `core/scene.h` | `Key` gains P, C, F4 (shops F1..F6 need F4); the platform maps keys through the config | |
+| `main.cpp` | starts `GameFlow`; `--drive N` still starts driving directly; `--skip-intro`; `--debug` | |
+
+### 7.4 Text and tables read from SKIPIT.EXE at run time
+
+Strings are read with `ExeImage::cstr` by address or through pointer tables, never compiled in. Note
+`cstr`'s default `max_len` of 256 is too small for the story texts (pass 4096). Without the exe the menus
+still work (their labels are in the images), the scroller is skipped, shop descriptions and prompts are empty.
+
+| what | where |
+|---|---|
+| overlay lines (§4.1) | pointer table 0x89e28..0x89e4c (10 entries); `UiText` already reads 0x82c24, 0x82c40 and 0x82c5c..; add [0x89e28], [0x89e2c], [0x89e4c] |
+| save/load prompts (§3.3) | pointer table 0x8ae58, 12 entries |
+| prologue / epilogue (§1.4) | NUL-terminated at 0x8b540 / 0x8bd35 |
+| shop descriptions (§5.6) | pointer tables 0x83ca4 (30), 0x83d1c (30), 0x83d94 (12), 0x83dc4 (12); blank text 0x800d4 |
+| SAVEFONT / ASKFONT advances | words 0x8aeb0 / 0x8af28, 60 each (chars 0x20..0x5b) |
+| shop tables | icons 0x83f48; INAMES frames 0x83eb8, 0x83f00, 0x840ac, 0x84048, 0x84058; RICONS 0x84078, 0x840e8; highlight records 0x83df0, 0x83e60; styles 0x89e6c, 0x89e7c, 0x89e50 |
+
+Numeric tables may instead be embedded as small arrays (content rule: small numeric tables are allowed);
+reading them keeps the port honest against the player's exe. File names (slide, credit and screen IMGs,
+§1.3 and §6) and the options-menu y positions (0x864b0) are identifiers and can be embedded.
 
 ---------------------------------------------------------------------------------------------------
-## 8. Modern conveniences
+## 8. Modern conveniences and copy protection
 
-(section pending)
+These layer on top of the faithful flow; each is a deviation the code documents.
+
+### 8.1 Copy protection: skipped (owner decision)
+
+`copy_protection_check` 0x47c44 (`engine.md` §9: COPY.IMG, COPYFONT.SPR, a random PW.ENC record, three tries)
+is **bypassed**: the port goes from start-up straight to the logos. PW.ENC is never read. The check's only
+other effects are one `rand()` call (irrelevant: the game seeds with the time) and a fade; nothing later
+depends on it. This replaces HANDOFF's "copy protection" work item.
+
+### 8.2 Skipping
+
+- Any fresh key during the GAMETEK and IEGLOW logos jumps to the title (the original cannot skip them).
+- The attract loop otherwise keeps the original's rules (§1).
+- Ending: Esc, Enter or Space skips the current piece (END.FLI, a slide, the epilogue, a credit card); the
+  original skips nothing there. Other keys do nothing, so a stray key does not lose the ending.
+- `--skip-intro` (command line) or `skip_intro = 1` (config) starts at the options menu.
+
+### 8.3 Configuration file
+
+`quarantine.ini` in `SDL_GetPrefPath("GameTek", "Quarantine")` (native) or the persistent IDBFS directory
+(web). Missing file → defaults; unknown keys are ignored.
+
+```
+[video]
+fullscreen = 0          ; 1 = start fullscreen
+aspect = 4:3            ; 4:3 (CRT, current behaviour) | 1:1 (square pixels)
+scale = 3               ; initial window scale
+[keys]                  ; action = SDL key name (SDL_GetKeyFromName); defaults are the original keys
+accelerate = Up
+brake = Down
+left = Left
+right = Right
+fire = Left Ctrl
+cycle_weapon = Left Alt
+front_gun = Space
+nitro = Tab
+jump = Z
+look_left = F1
+look_ahead = F2
+look_right = F3
+map = M
+eject = E
+next_target = T
+pause = P
+cd_track = C
+[game]
+skip_intro = 0
+```
+
+Only driving actions are remappable. Menu and shop keys (arrows, Enter, Space, Esc, Y/N, F1..F6, Backspace,
+text entry) stay fixed, because the screens show them. A remapped key that collides with a menu key still
+works in the menus.
+
+### 8.4 Display
+
+- **Fullscreen toggle**: Alt+Enter and F11 (`SDL_SetWindowFullscreen`). Both are consumed by the platform:
+  Alt+Enter must not also cycle the weapon (Alt) or sound the horn (Enter).
+- **Scaling**: `aspect = 4:3` keeps today's 320×200 → 4:3 letterbox with pixel-art filtering; `aspect = 1:1`
+  uses `SDL_LOGICAL_PRESENTATION_INTEGER_SCALE` at 320×200 for exact integer scaling. The window opens at
+  `scale` × the logical size.
+
+### 8.5 Saves
+
+The port writes `SAVEn.GAM` (format: `save_format_spec.md`) to the preference directory, never into the
+player's game directory. Missing slot files list as empty (fixes B3). Option: offer to read the
+original `SAVEn.GAM` from the game directory if a slot has no port save.
+
+### 8.6 Small fixes that come with the event model
+
+B1 (lost menu keys), B3 (missing save files), B5 (pause advances game time), B6 (held keys pass "press any
+key") and B7 (buying on credit) are fixed; B2 (the save success message) may be shown. Esc no longer quits
+the program; closing the window or Quit Game does.
 
 ---------------------------------------------------------------------------------------------------
 ## 9. Corrections to earlier notes
 
-(section pending)
+| note | was | correct |
+|---|---|---|
+| `engine.md` §2 step 14 | "A key leaves the loop" | Only a key during TITLE.FLI leaves the attract loop. A key during the slides returns to the title; a key during INTRO.FLI only ends the FLI (the scroller still runs); a key during the scroller returns to the title (§1). |
+| `engine.md` §2 "Level (re)start" step 1 | "`ldoor35` screen (2bba8), `show_wait_screen`" | `load_ldoor35_screen` shows nothing: it builds the side-view cockpit images (LDOOR35 and its mirror) while the DAC is black. The visible screen is WAIT.IMG, faded in by `show_wait_screen` and faded out at the start of `level_start` (§4.5). |
+| `engine.md` §10 Bay | type 2 "opens the city map instead" | Type 2 shows the opening door animation first, then the map, and returns without the closing animation or the cockpit restore; no door has type 2 (§5.1). |
+| `driving_spec.md` §6.1 | "Type 3 = Weapon King, 1 = repair (GUESS from the bay screens)" | Confirmed: `bay_sequence` 0x10df4 tests word 0x83c34 == 3 for the Weapon King, anything else is the repairman. |
+| `fares_missions_spec.md` §4.6 | "`slideshow(1)` = ENDSS2, ENDSS3, ENDSS4 (≈2 s each …)" | ENDSS2 and ENDSS3 are held 2 s each; ENDSS4 has no hold: it is faded in and stays as the epilogue scroller's background until the scroller fades out (§1.3, §6). |
+| `text_audio.md` BSTOCK.ENC | (500 bytes) | The loader reads 1000 bytes; the file has 500, the short read is harmless. |
+| `text_audio.md` shop type | "0x83c34 (3 = weapon bay, 1 = repair bay)" | Also 2 = map (dead code). |
+| `port/src/viewer/drive_scene.cpp` | "bay_sequence 0x1101c" | 0x10df4; 0x1101c is a jump inside it (§5.1). |
+| `port/src/assets/fli.h` | "Speed is in 1/70 s jiffies" (played at speed/70 s) | The game plays FLIs at `max(1, speed·18/60)` ticks of 19 Hz = 19 fps for all shipped files (§0.6). |
