@@ -288,7 +288,39 @@ void ObjectSystem::cockpit_overlay_screen(const CabState& cab) {
             screen_sprites_.push_back({ScreenSprite::Ow61, w.flash_right_frame + 6, 259, 130, false});
         }
     } else {
-        // TODO(cockpit): cockpit_uzi_side_draw (UZISPR2 in the side windows, special type >= 2).
+        uzi_side_draw(cab);
+    }
+}
+
+// cockpit_uzi_side_draw 0x27258 (cockpit_hud_spec §2.3): in a side view with
+// the uzi (special type >= 2) the gun sticks out of the window (UZISPR into
+// the view buffer, mirrored on the right) and the arm (UZISPR2) lies on the
+// door picture. While Space fires (word 0x938c4, set by special_gun_think)
+// the gun steps through frames 0..2 and every wrap shows a muzzle flash.
+void ObjectSystem::uzi_side_draw(const CabState& cab) {
+    static constexpr int kGun[2][3][2] = {{{127, 130}, {128, 130}, {125, 131}},   // 0x86278 (F1)
+                                          {{194, 130}, {193, 130}, {193, 131}}};  // 0x86284 (F3)
+    static constexpr int kArm[2][2] = {{54, 156}, {182, 156}};                    // 0x86290: frames 0..2 / 3..5
+    static constexpr int kFlash[2][3][2] = {{{159, 107}, {160, 105}, {159, 107}},  // 0x862a8
+                                            {{161, 107}, {160, 105}, {161, 107}}}; // 0x862b4
+    WeaponState& w = weapons_;
+    const bool left = cab.look > 0;
+    const size_t side = left ? 0 : 1;
+    const int base = left ? 0 : 3;
+    if (w.uzi_side == 0) {
+        screen_sprites_.push_back({ScreenSprite::Uzi, 0, kGun[side][0][0], kGun[side][0][1], true, !left});
+        uzi_arm_ = {base, kArm[side][0], kArm[side][1]};
+        return;
+    }
+    if (++w.uzi_anim > 2) w.uzi_anim = 0;
+    w.uzi_side = 0;
+    const size_t a = static_cast<size_t>(w.uzi_anim);
+    screen_sprites_.push_back({ScreenSprite::Uzi, w.uzi_anim, kGun[side][a][0], kGun[side][a][1], true, !left});
+    uzi_arm_ = {w.uzi_anim + base, kArm[side][0], kArm[side][1]};
+    if (w.uzi_anim == 0) {
+        if (++w.uzi_flash > 2) w.uzi_flash = 0;
+        const size_t m = static_cast<size_t>(w.uzi_flash);
+        screen_sprites_.push_back({ScreenSprite::Uzi, 3 + w.uzi_flash, kFlash[side][m][0], kFlash[side][m][1], true, !left});
     }
 }
 

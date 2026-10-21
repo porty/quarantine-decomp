@@ -350,7 +350,11 @@ public:
     // weapon firing animations over the cockpit.
     const std::vector<ScreenSprite>& screen_sprites() const { return screen_sprites_; }
     const std::vector<HudBlit>& hud_blits() const { return hud_blits_; }
-    bool white_flash() const { return white_flash_; }  // screen_flash_white_think: DAC all white
+    bool white_flash() const { return white_flash_; }
+    // The side-view uzi arm (UZISPR2, cockpit_uzi_side_draw 0x27258): blitted
+    // onto the window picture under the view; frame -1 = not drawn this frame.
+    struct UziArm { int frame = -1, x = 0, y = 0; };
+    UziArm uzi_arm() const { return uzi_arm_; }  // screen_flash_white_think: DAC all white
     // clock_seconds 0x937cc (game_clock_update 0x30888: 18 ticks of 19 Hz = 36 frames at 38 Hz), 0..59.
     int clock_seconds() const { return game_->clock_seconds; }
     int count_projectiles() const;  // slots 30..47 in use
@@ -405,6 +409,7 @@ private:
     void puff_spawn(int x, int y, int z, bool follow);
     void cockpit_overlay_world();                // the impact part of cockpit_overlay_think 0x2d114
     void cockpit_overlay_screen(const CabState& cab);  // splats and side-gun flashes
+    void uzi_side_draw(const CabState& cab);     // cockpit_uzi_side_draw 0x27258
     void particles_think();                      // particles_think 0x3e1f8 (fixed slot 1)
     void puffs_think(const CabState& cab);       // smoke_puffs_think 0x2412c (fixed slot 3)
     void cockpit_indicators(const CabState& cab);  // the state side of cockpit_indicators_draw 0x143f0
@@ -688,6 +693,7 @@ private:
     std::vector<ScreenSprite> screen_sprites_;
     std::vector<HudBlit> hud_blits_;
     bool white_flash_ = false;
+    UziArm uzi_arm_;
     CabState last_cab_;
 };
 

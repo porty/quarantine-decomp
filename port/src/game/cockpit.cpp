@@ -67,6 +67,8 @@ Cockpit::Cockpit(const GameData& data)
     radar2_ = load_spr(data, "radar2.spr");
     damage_ = load_spr(data, "damage.spr");
     ow61_ = load_spr(data, "ow61.spr");
+    uzispr_ = load_spr(data, "uzispr.spr");
+    uzispr2_ = load_spr(data, "uzispr2.spr");
     for (size_t s = 0; s < 5; ++s) {
         for (size_t l = 0; l < 4; ++l) {
             if (kWradar[s][l]) wradar_[s][l] = load_spr(data, kWradar[s][l]);
@@ -94,11 +96,21 @@ void Cockpit::draw_weapon_blit(Indexed8& screen, const HudBlit& b, bool under_vi
 
 void Cockpit::draw_view_sprites(Indexed8& view, const std::vector<ScreenSprite>& sprites) const {
     for (const ScreenSprite& s : sprites) {
-        const Indexed8& img = frame(s.bank == ScreenSprite::Damage ? damage_ : ow61_, s.frame);
+        const SpriteBank& bank = s.bank == ScreenSprite::Damage ? damage_ : s.bank == ScreenSprite::Ow61 ? ow61_ : uzispr_;
+        const Indexed8& img = frame(bank, s.frame);
         if (!img.w) continue;
         // spr_draw_scaled_c centres the 1:1 sprite; spr_draw_scaled_tl puts its top left at (x, y).
         const int x = s.centred ? s.x - img.w / 2 : s.x, y = s.centred ? s.y - img.h / 2 : s.y;
-        blit(view, img, x, y, true);
+        if (!s.flip) {
+            blit(view, img, x, y, true);
+            continue;
+        }
+        for (int sy = 0; sy < img.h; ++sy)  // spr_draw_scaled_c_flip: mirrored about the same centre
+            for (int sx = 0; sx < img.w; ++sx) {
+                const uint8_t c = img.at(img.w - 1 - sx, sy);
+                const int dx = x + sx, dy = y + sy;
+                if (c && dx >= 0 && dy >= 0 && dx < view.w && dy < view.h) view.at(dx, dy) = c;
+            }
     }
 }
 
@@ -302,6 +314,16 @@ void Cockpit::compose(CockpitMode mode, const Indexed8& view, const HudState& hu
         // Side windows: the door picture over the whole screen; HUD frozen.
         const Indexed8& door = mode == CockpitMode::LookLeft ? ldoor_ : ldoor_mirror_;
         for (size_t i = 0; i < screen.px.size(); ++i) screen.px[i] = door.px[i] ? door.px[i] : view.px[i];
+        // The uzi arm (mx_blit_t onto the page before the view is copied in):
+        // it shows only over the door picture.
+        const Indexed8& arm = frame(uzispr2_, hud.uzi_arm_frame);
+        for (int y = 0; y < arm.h; ++y)
+            for (int x = 0; x < arm.w; ++x) {
+                const int sx = hud.uzi_arm_x + x, sy = hud.uzi_arm_y + y;
+                if (sx < 0 || sy < 0 || sx >= kScreenW || sy >= kScreenH) continue;
+                const size_t i = static_cast<size_t>(sy) * kScreenW + static_cast<size_t>(sx);
+                if (arm.at(x, y) && door.px[i]) screen.px[i] = arm.at(x, y);
+            }
         return;
     }
     if (overlay_levels_ != hud.weapon_level) rebuild_overlays(hud);

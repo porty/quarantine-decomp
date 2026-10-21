@@ -47,6 +47,7 @@ struct HudState {
     std::string ticker;         // this frame's 19 ticker cells (hud_draw_ticker); empty = unchanged
     int cd_track = 0;           // word 0x8ed44
     std::vector<RadarBlip> radar_blips;  // street-pool vehicles and waiting peds (hud_draw_radar 0x2ebec)
+    int uzi_arm_frame = -1, uzi_arm_x = 0, uzi_arm_y = 0;  // UZISPR2 on the side window (-1 = none)
 };
 
 class Cockpit {
@@ -92,7 +93,7 @@ private:
     Indexed8 porthole_img_;
     void apply_porthole();
 
-    SpriteBank cabfont_, font2_, wayp2_, wheel_, radar2_, damage_, ow61_;
+    SpriteBank cabfont_, font2_, wayp2_, wheel_, radar2_, damage_, ow61_, uzispr_, uzispr2_;
     std::array<std::array<SpriteBank, 4>, 5> wradar_;  // weapon icons [slot][level-1]
     std::array<std::array<SpriteBank, 4>, 5> overlay_;  // OW sprites [slot][level-1]
 };

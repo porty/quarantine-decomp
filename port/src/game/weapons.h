@@ -54,9 +54,10 @@ struct PlayerOp {
 // (windscreen splats, side-gun muzzle flashes); visible only through the
 // windscreen.
 struct ScreenSprite {
-    enum Bank : uint8_t { Damage, Ow61 } bank;
+    enum Bank : uint8_t { Damage, Ow61, Uzi } bank;  // DAMAGE.SPR, OW61.SPR, UZISPR.SPR
     int frame = 0, x = 0, y = 0;
     bool centred = false;  // spr_draw_scaled_c (splats) vs spr_draw_scaled_tl
+    bool flip = false;     // spr_draw_scaled_c_flip (the uzi in the right window)
 };
 
 // One firing-animation blit of cockpit_indicators_draw 0x143f0 (drawn over
@@ -110,6 +111,8 @@ struct WeaponState {
     int flash_toggle = 0;      // byte 0x938b8
     int flash_div = 0;         // 0x9389e
     int uzi_side = 0;          // 0x938c4
+    int uzi_anim = 0;          // word 0x86276: the side-view uzi's firing frame 0..2
+    int uzi_flash = 0;         // word 0x86274: its muzzle-flash frame 0..2
     int ow51_light_frame = -1, ow51_light_x = 0;  // BACKSTABBER arm (OW51 frame 4) / disarm (5) light, y 129
     int tracer_side = 0;       // word 0x862c0: the front MG tracers alternate between the guns
     bool key_fire = false;     // key[Ctrl] after game_key_commands (read by the thinks that run later)

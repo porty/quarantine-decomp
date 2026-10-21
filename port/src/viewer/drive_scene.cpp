@@ -675,6 +675,10 @@ void DriveScene::render(Indexed8& screen, Palette& palette) {
     hud.ow51_light_frame = w.ow51_light_frame;
     hud.ow51_light_x = w.ow51_light_x;
     hud.weapon_blits = objects_->hud_blits();
+    const ObjectSystem::UziArm arm = objects_->uzi_arm();
+    hud.uzi_arm_frame = arm.frame;
+    hud.uzi_arm_x = arm.x;
+    hud.uzi_arm_y = arm.y;
     // Money, the fare meter and timer, the compass, the ticker (fares.h).
     hud.money = game_.cash;
     hud.passenger = game_.passenger;

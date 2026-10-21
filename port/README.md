@@ -75,7 +75,8 @@ empty slots get the original's "NO GAME SAVED" placeholder files, which the orig
   heights, gravity, lifts, water and bay doors are in. The view is through the cockpit (CAB.IMG) with
   the split-screen HUD panel (notes/cockpit_hud_spec.md): steering wheel, nitro, money and fare timer,
   weapon icon and ammo, armour, hull %, heading strip, radar, target panel with compass and distance, the
-  message ticker and the passenger porthole; F1/F3 show the side windows.
+  message ticker and the passenger porthole; F1/F3 show the side windows (with the uzi
+  in the window once it is bought: special type 2 or more).
   Road traffic runs on the original's object system (notes/actors_spec.md): the 50-slot table and 20-slot
   street pool, the per-frame spawner and map-tag spawners, up to 10 ambient cars from ENEMY.ENC driving the
   COLLDAT road network with lanes and junction turns, wrecks/parked/flying tag vehicles, 16-view sprites,
@@ -149,7 +150,7 @@ has no SDL dependency. It draws into a 320x200 `Indexed8` and a `Palette`.
 2. ~~City viewer: `.MAP`/`.BLK` loading, per-block BSP, far-to-near block renderer, free camera~~
    (not yet: moving geometry, the cockpit view mask; texture animation rate is a guess)
 3. ~~Driving: cab physics and collisions, cockpit (`CAB.IMG`) and split-screen HUD~~, ~~message ticker,
-   passenger porthole~~ (not yet: the side-view uzi, the game-over bullet holes)
+   passenger porthole~~, ~~the side-view uzi~~, ~~the game-over bullet holes~~
 4. ~~Object system and road traffic~~, ~~pedestrians~~, ~~weapons and enemy attacks~~, ~~fares, missions, the
    overview map, the exit terminal and zone progression~~, ~~street objects (hazards, drones, launchers)~~,
    then the flying AI, the fog flash

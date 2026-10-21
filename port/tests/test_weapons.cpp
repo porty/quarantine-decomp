@@ -287,3 +287,60 @@ TEST("weapons: the BANSHEE shoots a traffic vehicle on the road ahead until it i
     CHECK(damaged);
     CHECK(destroyed);
 }
+
+TEST("weapons: the side-view uzi: gun in the window, arm on the door, frames while Space fires") {
+    auto data = open_data();
+    q::DriveScene s(*data, 0);
+    q::DriveInput in;
+    in.look = 90;  // F1
+    s.simulate(in, 2);
+    auto uzi = [&] {
+        std::vector<q::ScreenSprite> v;
+        for (const q::ScreenSprite& x : s.objects().screen_sprites())
+            if (x.bank == q::ScreenSprite::Uzi) v.push_back(x);
+        return v;
+    };
+    CHECK(uzi().empty());  // special type 1: no uzi (cockpit_overlay_think's test)
+    CHECK_EQ(s.objects().uzi_arm().frame, -1);
+    s.inventory().level[q::Inventory::kSpecial] = 2;
+    s.simulate(in, 1);
+    auto v = uzi();
+    CHECK_EQ(v.size(), size_t{1});
+    CHECK_EQ(v[0].frame, 0);
+    CHECK_EQ(v[0].x, 127);
+    CHECK_EQ(v[0].y, 130);
+    CHECK(!v[0].flip);
+    CHECK_EQ(s.objects().uzi_arm().frame, 0);
+    CHECK_EQ(s.objects().uzi_arm().x, 54);
+    // F3: mirrored, arm frames 3..5.
+    in.look = -90;
+    s.simulate(in, 1);
+    v = uzi();
+    CHECK_EQ(v.size(), size_t{1});
+    CHECK(v[0].flip);
+    CHECK_EQ(v[0].x, 194);
+    CHECK_EQ(s.objects().uzi_arm().frame, 3);
+    CHECK_EQ(s.objects().uzi_arm().x, 182);
+    // Firing: the gun steps 1, 2, 0 and the wrap adds a muzzle flash (UZISPR 3..5).
+    in.special = true;
+    int flashes = 0;
+    std::vector<int> frames;
+    for (int i = 0; i < 6; ++i) {
+        s.simulate(in, 1);
+        for (const q::ScreenSprite& x : uzi()) {
+            if (x.frame >= 3) ++flashes;
+            else frames.push_back(x.frame);
+        }
+    }
+    CHECK(flashes >= 1);
+    CHECK(std::find(frames.begin(), frames.end(), 1) != frames.end());
+    CHECK(std::find(frames.begin(), frames.end(), 2) != frames.end());
+    // The screen: the arm lies on the door picture.
+    q::Indexed8 screen(320, 200);
+    q::Palette pal;
+    s.render(screen, pal);
+    int arm_px = 0;
+    for (int y = 156; y < 200; ++y)
+        for (int x = 182; x < 266; ++x) arm_px += screen.at(x, y) != 0;
+    CHECK(arm_px > 0);
+}

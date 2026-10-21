@@ -215,6 +215,7 @@ void ObjectSystem::run_objects(const CabState& cab) {
     player_ops_.clear();
     screen_sprites_.clear();
     white_flash_ = false;
+    uzi_arm_ = UziArm{};
     spawn_cab_ = &cab;
     last_cab_ = cab;
     // Per-frame counters of player_think that the actors read.
