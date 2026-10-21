@@ -101,6 +101,8 @@ public:
     BayScene* bay() { return bay_.get(); }
     // A bay door animation (before or after the exit terminal) is playing.
     bool door_running() const { return door_ != nullptr; }
+    // The map, the exit terminal, a bay or a door animation is open.
+    bool sub_screen() const;
     // Driving into a repair (1) or Weapon King (3) door; 2 opens the map
     // after the door (bay_sequence's dead code).
     void open_bay(int type);
@@ -129,7 +131,6 @@ private:
     void close_terminal();
     void close_bay();
     void step_door(double dt);
-    bool sub_screen() const;
     Indexed8 current_screen(Palette& pal);
     void load_level(int city);
     Player::Stock new_game_stock() const;

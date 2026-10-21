@@ -174,7 +174,10 @@ TEST("game: battery recharges off hazard cells up to its capacity") {
 // ---------------------------------------------------------------------------
 // Shop rules (frontend_spec §5.4-5.9)
 
+#include "assets/exe_image.h"
 #include "game/shop.h"
+#include "game/ui_text.h"
+#include "viewer/shop_tables.h"
 
 namespace {
 
@@ -578,4 +581,63 @@ TEST("game: headless: bay type 2 opens the map after the door") {
     for (int i = 0; i < 400 && s.bay(); ++i) s.simulate(idle, 1);
     CHECK(s.bay() == nullptr);
     CHECK(s.map() != nullptr);
+}
+
+TEST("game: shop tables and descriptions match SKIPIT.EXE") {
+    auto data = open_data();
+    if (!data.exists("skipit.exe")) SKIP("no SKIPIT.EXE");
+    const auto exe = q::ExeImage::parse(data.read("skipit.exe"));
+    CHECK(exe.has_value());
+    auto u32 = [&](uint32_t a) {
+        uint32_t v = 0;
+        for (int b = 3; b >= 0; --b) v = (v << 8) | exe->byte(a + static_cast<uint32_t>(b));
+        return v;
+    };
+    auto s16 = [&](uint32_t a) { return static_cast<int>(static_cast<int16_t>(exe->byte(a) | (exe->byte(a + 1) << 8))); };
+    using namespace q::shop_tables;
+    for (uint32_t i = 0; i < 36; ++i) {
+        CHECK_EQ(s16(0x83eb8 + 2 * i), kWkName[i]);
+        CHECK_EQ(s16(0x83f00 + 2 * i), kWkUnit[i]);
+    }
+    for (uint32_t i = 0; i < 30; ++i) {
+        const uint32_t a = 0x83f48 + 8 * i;
+        CHECK_EQ(s16(a), kWkIcon[i].item);
+        CHECK_EQ(s16(a + 2), kWkIcon[i].ammo);
+        if (kWkIcon[i].bank < 0) continue;
+        const uint32_t banks[4] = {0x9339c, 0x933a4, 0x933a0, 0x933a8};  // pointers stored as object offsets
+        CHECK_EQ(u32(a + 4) + 0x80000u, banks[kWkIcon[i].bank]);
+    }
+    for (uint32_t i = 0; i < 4; ++i) {
+        CHECK_EQ(s16(0x84048 + 4 * i), kRepBatteryName[i]);
+        CHECK_EQ(s16(0x84058 + 4 * i), kRepArmourName[i]);
+        CHECK_EQ(s16(0x89e6c + 2 * i), kWkStyle[i]);
+        CHECK_EQ(s16(0x89e7c + 2 * i), kRepStyle[i]);
+    }
+    for (uint32_t i = 0; i < 12; ++i) {
+        CHECK_EQ(s16(0x84078 + 4 * i), kRepIcon[i]);
+        CHECK_EQ(s16(0x840e8 + 4 * i), kRepQtyIcon[i]);
+    }
+    for (uint32_t i = 0; i < 16; ++i) CHECK_EQ(s16(0x840ac + 4 * i), kRepUnit[i]);
+    for (uint32_t i = 0; i < 8; ++i) {
+        CHECK_EQ(s16(0x89e50 + 4 * i), kStyleFont[i][0]);
+        CHECK_EQ(s16(0x89e52 + 4 * i), kStyleFont[i][1]);
+    }
+    for (uint32_t r = 0; r < 13; ++r)
+        for (uint32_t k = 0; k < 4; ++k) CHECK_EQ(s16(0x83df0 + 8 * r + 2 * k), kWkHighlight[r][k]);
+    CHECK_EQ(s16(0x83df0 + 8 * 13), 0);  // the end of the records
+    for (uint32_t r = 0; r < 10; ++r)
+        for (uint32_t k = 0; k < 4; ++k) CHECK_EQ(s16(0x83e60 + 8 * r + 2 * k), kRepHighlight[r][k]);
+    // The descriptions: counts and structure only.
+    const auto ui = q::UiText::load(data);
+    int wk = 0, ammo = 0, rep = 0, qty = 0;
+    for (const auto& t : ui.wk_desc) wk += !t.empty();
+    for (const auto& t : ui.wk_ammo_desc) ammo += !t.empty();
+    for (const auto& t : ui.rep_desc) rep += !t.empty();
+    for (const auto& t : ui.rep_qty_desc) qty += !t.empty();
+    CHECK_EQ(wk, 30);
+    CHECK_EQ(ammo, 30);
+    CHECK_EQ(rep, 12);
+    CHECK_EQ(qty, 11);  // [11] is no pointer
+    CHECK(!ui.shop_blank.empty());
+    CHECK_EQ(std::count(ui.shop_blank.begin(), ui.shop_blank.end(), '#'), 4);  // 5 lines
 }

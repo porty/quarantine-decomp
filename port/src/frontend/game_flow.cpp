@@ -130,7 +130,7 @@ void GameFlow::handle_drive_request() {
 }
 
 bool GameFlow::driving() const {
-    return phase_ == Phase::Playing && drive_ && !drive_->map() && !drive_->terminal();
+    return phase_ == Phase::Playing && drive_ && !drive_->sub_screen();
 }
 
 void GameFlow::key_down(Key key) {

@@ -61,6 +61,8 @@ struct App {
         return *flow;
     }
     bool driving() const { return scene == flow.get() && flow->driving(); }
+    // The shop screens use F1..F6 (the categories): no scene switching there.
+    bool in_bay() const { return scene == flow.get() && flow->drive() && flow->drive()->bay(); }
     void switch_to(q::Scene* s) {
         if (s == scene) return;
         if (scene) scene->leave();
@@ -288,8 +290,9 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     if (!down || event->key.repeat) return SDL_APP_CONTINUE;
     try {
         if (key) {
-            if (app->dev_keys && *key == q::Key::F5) app->switch_to(app->asset_viewer.get());
-            else if (app->dev_keys && *key == q::Key::F6) app->switch_to(&app->city());
+            const bool dev = app->dev_keys && !app->in_bay();
+            if (dev && *key == q::Key::F5) app->switch_to(app->asset_viewer.get());
+            else if (dev && *key == q::Key::F6) app->switch_to(&app->city());
             else if (app->dev_keys && *key == q::Key::F7) app->switch_to(&app->game());
             else app->scene->key_down(*key);
         }
