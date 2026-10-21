@@ -575,7 +575,7 @@ tag35 0x17920(slot):            map_lookup_cell(o); group = 0x842d0[city*2 + (ra
 tag38 0x49894(slot):            group = 0x8b4ec[city]; variant 0; state 22; o.x += 0x100; o.y += 0x100
                                 enemy_spawn_init(); clear
                                 o.+0x04 z = -220; o.+0x4e = 0; o.+0x4c = 0; o.+0x66 tint = 5
-                                o.+0x54 = 0; o.+0x16 size = 0x400
+                                o.+0x34 = 0 (fly_bob's phase); o.+0x16 size = 0x400   // (§8.1: not +0x54)
 tag48 0x48cd4(slot):            group = 5; variant 0; state 22; enemy_spawn_init(); clear
                                 o.+0x52 = o.+0x54 = o.+0x4a = 0; o.+0x4e = 0; o.+0x66 = 2; o.+0x64 = 0
                                 o.x += 0x100; o.y += 0x100; o.+0x04 z = -120
@@ -591,11 +591,14 @@ enemy_spawn_periodic 0x48a40:   // spawn_dispatch: cities 2,3 only, every 40 "an
         o.z = -140 - rand8()%64; o.+0x4e = 40 + rand8()%32; o.+0x4c speed = 64; o.+0x64 = 5
         o.+0x66 tint = (city == 2) ? 2 : 0
     obj_place_polar_from_cab(s, rand8()*16, 0x800)       // 0x2d99c
-    o.+0x52 = atan2_deg(s16(cam.x - o.x), s16(cam.y - o.y)) + 90  (wrapped to 0..359); o.+0x54 = o.+0x52
+    o.+0x52 = atan2_deg(s16(cam.x - o.x), s16(o.y - cam.y)) + 90  (wrapped to 0..359); o.+0x54 = o.+0x52
+                                                          // = the bearing to the cab (§8.1)
     o.+0x3c = 200; o.+0x3a = rand8() % 2
 obj_place_polar_from_cab(s, off, dist):   a = wrap_0x1680(word 0x8ec90 cab heading + off*16)
     sincos16(a, &sn, &cs); o.x = cam.x + (sn*dist >> 11); o.y = cam.y + (cs*dist >> 11)
-    // off = rand8()*16 in 1/16 deg units of 16 -> 0..255 degrees added to the cab heading
+    // off is in degrees and = rand8()*16, so a = cab heading + rand8()*256 in 1/16 degree, i.e.
+    // rand8()*16 degrees; the single wrap leaves it out of range and sincos16 reduces it. The
+    // spinners come from 45 directions, multiples of 8 degrees from the cab heading (§8.1).
 ```
 The periodic timer: word 0x85d60 starts at 0; it is decremented only on frames where the animation
 tick counter word 0x93934 == 0 (that counter runs `fps_mul_table[1]`..0, reloaded from 0x8f792; at
@@ -1817,13 +1820,17 @@ In cities 2 and 3 it dispatches on `+0x64` (`amode`):
 | amode | handler | behaviour |
 |---|---|---|
 | 0 | 0x48ef4 | **Patrol.** `+0x34` phase. **0:** if rel_lat < 40 and rel_dep < 40 → 1. Otherwise (unpaused) `+0x38 = (+0x38+1) % 16`, `hdg = thdg = D[+0x38]` (table 0x8b4f6 = {0, 25, 45, 75, 90, 115, 135, 165, 180, 205, 225, 255, 270, 295, 325, 345}). **1:** leave → 0 if both rel > 56. Otherwise aim at the player, tsign = turn_dir·12; when within 15° → 2. **2:** when the cooldown is 0: `fly_fire` 0x4969c (spawns `enemy_plasma_think` 0x49778, size 0x180, at the vehicle's heading), `+0x32 = fps_mul[8]`, `+0x34 = 0`, `+0x38 = hdg/16`. |
-| 1 | 0x4947c | **Climb and approach.** Uses `fly_height(t)` 0x49100 (z moves 2 per frame toward t). `amode` 0: height −80; when the vehicle's cell equals `(+0x3a, +0x3c)` (or the goal +0x74/+0x78 cell) → amode 2, `+0x4e = 0`. `amode` 1: height −10; when rel < 32 → amode 0. `amode` 2: height −10; when stopped: `+0x4e = 12`, amode 0, and it sets a road heading (road 1: 180/0; otherwise 270/90). |
+| 1 | 0x4947c | **Climb and approach.** Uses `fly_height(t)` 0x49100 (z moves 2 per frame toward t). It switches again on the amode copy 0x93868, which is always 1 here, so only the middle branch runs: height −10; when rel < 32 → amode 0. Dead branches: `amode` 0: height −80; when the vehicle's cell equals `(+0x3a, +0x3c)` (jphase 0) or the goal +0x74/+0x78 cell → amode 2, `+0x4e = 0`. `amode` 2: height −10; when stopped: `+0x4e = 12`, amode 0, and a road heading (road 1: 180/0; otherwise 270/90, by jphase, which it toggles). |
 | 2 | 0x49158 | **Circle.** The first time rel < 48: sound 10. `+0x3c--`; while ≥ 0, `hdg = thdg = hdg+1`; at −1, amode = 3 + (`+0x3a ≠ 0`). |
 | 3 | 0x493d4 | **Crash dive.** `+0x4e` decays; z += 12 per frame; at `floor(0x8e794) − 20`: destroy, `+0x21 = 3`, `+0x16 *= 2`. |
 | 4 | 0x49228 | **Fly away.** `+0x4e` decays; z −= 8 per frame; free the slot when z < −400. |
 | 5 | 0x49290 | **Attack.** Goal = the player (actor_set_goal(2) 0x46ae0); turn ±4; sound 10 once. When z > −100, cooldown is 0 and rel < 32: `fly_fire`, `+0x32 = fps_mul[8]`. `+0x3c--` → amode 4 at < 0. |
 
-0x24be4(−70) at the start of attack mode 5 is GUESS (a height clamp).
+0x24be4(−70) at the start of attack mode 5 moves z one unit toward −70 on animation ticks (word 0x93934 == 0).
+
+Nothing sets amode 1 or 2 in the shipped game (the writers of +0x64 are listed in §8.1), so the climb and the
+circle only run from a loaded save; the circle's crash (amode 3) is otherwise reached only from the spinner
+collision below, and in practice not at all.
 
 In other cities it runs `fly_bob` (0x49968):
 - `z += B[+0x34]`, where B is the table 0x8b516 = {1,0,1,1,0,−1,1,0,−1,−1,−1,0,1,0,1,1,−1,−1,0,−1, 99}; `+0x34++` (unpaused); at 99 it restarts.
@@ -1837,7 +1844,9 @@ Flying vehicles ignore road following, the falling/sinking checks and the attack
 (type 11/12 tests above). Walls destroy them on contact (0x15130).
 
 **Blimp vs anything.** In `vehicle_vs_vehicle`, touching a blimp (type 12) or a vehicle in state 13
-destroys **both** vehicles. Two spinners destroy each other over two hits.
+destroys **both** vehicles. Two spinners destroy each other over two hits: the one whose think runs first is
+destroyed and sets the other's amode 3; the other's think then still overlaps the wreck (whose +0x3e is cleared
+only by its next state-3 frame) and is destroyed too, in the same frame.
 
 ---------------------------------------------------------------------------------------------------
 ### 4.11 Object-record fields used by vehicles
@@ -3189,6 +3198,34 @@ Key: V = vehicle (class 3, §3-4), P = pedestrian (class 4, §5), S = street obj
   - Molotov thrower init: the test is `rt != 1 && (rt & 2) != 0` (0x4d11b `xor ch, dh` clears the high byte). All seven tag-39 cells of CITY are on E-W roads (type 2), so **CITY's throwers never appear**; in the other zones 2 of 5 (KCITY, type 1), 1 of 3 (JCITY, type 9) and 3 of 3 (WCITY, type 13) do.
   - `collide_street_objects` 0x15658, class 0: `hp -= 2` takes a still drum (hp 2) to 0, so a vehicle that touches a still drum makes it burst on the drum's next think rather than roll. A rolling one (+0x4c ≠ 0) bursts and costs the vehicle 5. Classes without a case continue the loop, like the cab's.
   - The "wall gun" 0x4e0c8 / 0x4e2e0 (§6.2 unused code, weapons_spec §3.4) has no creator: the only references are the save think table (0x8b2e8 entries 37/38) and 0x4e2e0's own `mov eax, 0x4e0c8`. Not ported; a save holding it stays opaque.
+
+- **§3.4 / §4.10 corrections found while porting the flyers** (checked in the disassembly; the port is
+  `port/src/game/vehicle_ai.cpp`, `flying` and `spawn_periodic_flyer`):
+  - Tag 38 (0x49894) clears **+0x34** (fly_bob's phase), not +0x54.
+  - `enemy_spawn_periodic` 0x48a40: the heading is `atan2_deg(s16(cam.x − o.x), s16(o.y − cam.y)) + 90`, the
+    bearing **to** the cab (the same expression as `actor_set_goal`). The placement offset `rand8() << 4` is
+    multiplied by 16 again inside 0x2d99c: the angle is the cab heading + rand8()·16 degrees (45 directions,
+    multiples of 8 degrees), not + 0..255 degrees.
+  - 0x4947c (amode 1) re-dispatches on the amode copy 0x93868, always 1 there: its amode-0 and amode-2
+    branches are dead. The writers of +0x64 are 0x14cfe/0x14e80 (`player_hit_vehicle`, 0), 0x1546c/0x1551a
+    (walls, 0), 0x15d6d (spinner collision, 3), 0x19aa9 (`knocked`: 4 for types 11/12), the attack-mode code,
+    0x48b3f/0x48bcb (periodic, 5), 0x48d53 (tag 48, 0), 0x491fe (circle → 3/4), 0x493c5 (attack → 4) and
+    the dead branches of 0x4947c. So amodes 1 and 2 are never set in the shipped game.
+  - Fly away (amode 4) ends with `obj_set_think_self(street_slot_idle)`, which does not clear the spawn
+    cell's bit 7: a tag-48 flyer that flew away does not come back while the map is loaded (unless the
+    distance despawn released it first).
+  - `player_hit_vehicle` 0x14a6c has no type test: a flyer low enough to touch the cab (attack runs sink to
+    −70, crash dives) reacts like a car. Ahead and still: state 8, then `knocked` sends it off in amode 4.
+    Ahead and crossing: state 8 as well. Ahead and head-on, behind, or beside: state 19, whose back-off
+    then U-turns into state 5/2 or cruises on in state 19; the flight code no longer runs for it (a quirk;
+    the port keeps it). Ahead going the same way: only the speeds change.
+  - State 22 is dispatched to 0x48e8c for any type. JCITY's tag 48 is group 5 = type 5 (MAKOCAM), a ground
+    vehicle: it follows the ground (z_follow) but runs the patrol, spinning on the spot and firing plasma
+    bolts at a near cab. KCITY's (type 13, FALC) bobs.
+  - The bolt's speed (0x4969c) is `trunc(sqrt(dx² + dy²) · (1/7))` (fsqrt, the double 1/7 at 0x83300,
+    `__CHP` 0x53ce2, fistp), dx/dy from the bolt to the cab with 32-bit squares. The bolt moves
+    `fps_div[speed]` a frame; speeds above 319 (bolts from the patrol more than ~2240 units away) read past
+    `fps_div_table` into the object table. The port extends the formula.
 
 ### 8.2 Name cross-reference
 

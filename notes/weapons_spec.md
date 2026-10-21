@@ -1582,7 +1582,7 @@ plasma_shell_think 0x21a38:
 
 **Plasma bolt (levels 2 and 3).** `spawn_boss_plasma` 0x4969c creates it with:
 - pos = enemy, z = shooter z, size 0x180, o.4a = o.52 = heading, o.34 = 0
-- o.4c = round(dist(enemy, cab) / 7) (x87, constant 0x83300 = 1/7)
+- o.4c = trunc(dist(enemy, cab) · (1/7)) (x87 fsqrt, the double 1/7 at 0x83300, `__CHP` 0x53ce2; actors_spec §8.1)
 
 It is fired by:
 - **0x48ef4**, sub-state +0x34:

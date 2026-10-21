@@ -450,7 +450,7 @@ Table (125 entries). "Opaque" means the port has no `Think` for this function (�
 | 114 | 0x8b4b0 | 0x20ac8 zombie_spawner_think | `MobSpawner` (kind zombies) |
 | 115 | 0x8b4b4 | 0x3d9b0 explosion_think_c | `ExplosionC` |
 | 116 | 0x8b4b8 | 0x4f524 toilet_spawner_think | `ToiletSpawner` |
-| 117 | 0x8b4bc | 0x49778 boss_plasma_think | — (Opaque) |
+| 117 | 0x8b4bc | 0x49778 boss_plasma_think | `FlyerPlasma` |
 | 118 | 0x8b4c0 | 0x48cd4 tagspawn_hover_flyer | `TagInit` for tag 48 |
 | 119 | 0x8b4c4 | 0x49894 tagspawn_blimp | `TagInit` for tag 38 |
 | 120 | 0x8b4c8 | 0x46448 random_explosions_think | `RandomExplosions` |
@@ -782,8 +782,8 @@ The R rows need no port fields; their bytes live in the base image.
 
 ### 4.4 Opaque objects
 
-An index the port cannot run (22 entries in §2.2: city objects, pushables, launchers, wall guns, spikes,
-bombers, bombs, the boss plasma, the gunman group, the fog flashes, the palette think and the unused entries) is loaded as `Think::Opaque` with
+An index the port cannot run (11 entries in §2.2: the tracer wall gun and its setup, the gunman group, the
+unused fog flashes and the other unused entries) is loaded as `Think::Opaque` with
 `orig_think` set. Its raw bytes stay in the base image. While the port has not stepped, `capture` writes the
 record back unchanged.
 

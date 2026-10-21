@@ -13,6 +13,7 @@ notes are in `../notes/` and the reverse-engineering tools are in `../tools/`.
 ```sh
 cmake --preset native-debug && cmake --build --preset native-debug
 ctest --preset native-debug                      # unit tests, plus integration tests on ../extracted/Q
+QUARANTINE_DATA=../extracted/Q ./build/native-debug/quar_tests flyers   # only the tests whose name contains "flyers"
 ./build/native-debug/quarantine --data ../extracted/Q
 
 source ~/emsdk/emsdk_env.sh
@@ -89,7 +90,7 @@ empty slots get the original's "NO GAME SAVED" placeholder files, which the orig
   Weapons (notes/weapons_spec.md): the inventory and GAME.ENC records, all 17 player weapons with their
   cooldowns, ammo, sounds and cockpit firing animations, the front machine gun; projectiles, explosions, impact
   puffs, debris, smoke, the white flash and burning wrecks; the enemies fire back (tracers, fireballs, missiles,
-  mines, the turret truck, plasma shells, molotovs, the trigger-zone guns) through the ENEMY.ENC damage table.
+  mines, the turret truck, plasma shells and bolts, molotovs, the trigger-zone guns) through the ENEMY.ENC damage table.
   **Fares and missions** (notes/fares_missions_spec.md): a fare waves at its spot (map tags 60..63) and hails
   when the cab enters its cell; stopping there opens the **overview map** (the 640x400 KEMOMAP picture with the
   district highlighted, the bays, the cab and the destination, the panel with the passenger's lines typed one
@@ -116,7 +117,12 @@ empty slots get the original's "NO GAME SAVED" placeholder files, which the orig
   and spike strips (two global phases that rise and fall with the clock), alone or in their two- and
   three-object combinations; the invisible missile launchers (tags 51/55) and the drones (tags 50/53) that fly
   down the road dropping walking mines. The cab and the vehicles set them off; shot or rammed they explode and
-  come back when their cell is probed again. Not yet: the flying AI of PCITY/JCITY.
+  come back when their cell is probed again.
+  **Flyers** (actors_spec §4.10, weapons_spec §3.8): in PCITY and JCITY a spinner comes every 40 animation
+  ticks (3.2 s) from 2048 units away while a street slot is free, sinks towards the cab, circles it firing
+  plasma bolts that fall onto the windscreen (3 damage), and after 200 frames climbs away; the tag-48 flyers
+  turn on the spot, aim at a near cab and fire; the blimps of the other zones bob, and WCITY's lob plasma
+  shells. Walls, missiles and guns bring them down in an air burst; a missile hit or the cab sends them away.
   Sound: the 44 effects of the original (37 shipped) through a software mixer; the engine loop's pitch
   follows speed as in the original, and wall impacts and nitro play their effects.
 - **F5: asset viewer.** ←/→ steps through assets (IMG, ZZZ and the FLI animations, which play), ↑/↓ pages sprite frames, Tab switches images/sprites.
@@ -153,6 +159,6 @@ has no SDL dependency. It draws into a 320x200 `Indexed8` and a `Palette`.
    passenger porthole~~, ~~the side-view uzi~~, ~~the game-over bullet holes~~
 4. ~~Object system and road traffic~~, ~~pedestrians~~, ~~weapons and enemy attacks~~, ~~fares, missions, the
    overview map, the exit terminal and zone progression~~, ~~street objects (hazards, drones, launchers)~~,
-   ~~the fog flash~~, then the flying AI
+   ~~the fog flash~~, ~~the flying AI~~
 5. Front end: ~~menus~~, ~~bay and shop screens (`.KPG`)~~, ~~the ending~~, ~~save games~~ (the map heap address still to be measured in DOSBox), ~~FLI playback~~, ~~sound effects
    (VOC)~~, CD music
