@@ -188,9 +188,7 @@ void ObjectSystem::spawn_dispatch(const CabState& cab) {
     if ((city_ == 2 || city_ == 3) && cab.anim_tick) {
         if (--periodic_timer_ <= 0) {
             periodic_timer_ = 40;
-            // TODO(flying AI): enemy_spawn_periodic 0x48a40 (a spinner 2048 units
-            // from the cab). Not spawned until state 22 is ported, or the
-            // hovering spinners would fill the pool.
+            spawn_periodic_flyer(cab);  // enemy_spawn_periodic 0x48a40 (vehicle_ai.cpp)
         }
     }
     switch (phase_) {
@@ -267,7 +265,7 @@ void ObjectSystem::run_slot(int s, const CabState& cab) {
             break;
         case Think::EnemyTracer: case Think::Fireball: case Think::EnemyMissile: case Think::DroppedMine:
         case Think::WalkingMine: case Think::PlasmaShell: case Think::ThrownObject: case Think::CityTurret:
-        case Think::CitygunBullet: case Think::MissileGun: case Think::MolotovThrower:
+        case Think::CitygunBullet: case Think::MissileGun: case Think::MolotovThrower: case Think::FlyerPlasma:
             run_enemy_weapon(s, cab);
             break;
         case Think::Disc: case Think::HangBomb: case Think::Balloon: case Think::Barrel: case Think::Spikes:
@@ -465,7 +463,7 @@ void ObjectSystem::run_tag_init(int slot) {
             o.target_speed = 0;
             o.speed = 0;
             o.tint = 5;
-            o.target_heading = 0;
+            o.variant = 0;  // +0x34: fly_bob's phase (actors_spec §3.4 said +0x54)
             o.size = 0x400;
             break;
         }

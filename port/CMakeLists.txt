@@ -135,6 +135,7 @@ if(QUAR_BUILD_TESTS AND NOT EMSCRIPTEN)
     tests/test_bays.cpp
     tests/test_save_game.cpp
     tests/test_street_objects.cpp
+    tests/test_flyers.cpp
   )
   target_link_libraries(quar_tests PRIVATE quar_engine)
   target_compile_options(quar_tests PRIVATE ${QUAR_WARNINGS})

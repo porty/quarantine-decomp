@@ -84,6 +84,7 @@ int fixed_index(Think t) {
         case Think::TossedPackage: return 58;
         case Think::Fireball: return 62;
         case Think::PlasmaShell: return 64;
+        case Think::FlyerPlasma: return 117;
         case Think::DroppedMine: return 65;
         case Think::EnemyMissile: return 66;
         case Think::WalkingMine: return 67;

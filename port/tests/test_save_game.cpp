@@ -206,7 +206,8 @@ TEST("save: think mapping: every port think round-trips, every index maps, 125+ 
     // The street objects run (actors_spec §6.3).
     const std::pair<int, Think> street[] = {{22, Think::Disc},     {24, Think::HangBomb}, {26, Think::Balloon},
                                             {28, Think::Barrel},   {35, Think::Launcher}, {42, Think::Spikes},
-                                            {53, Think::Drone},    {55, Think::DroneBomb}};
+                                            {53, Think::Drone},    {55, Think::DroneBomb},
+                                            {117, Think::FlyerPlasma}};  // the flyers' bolt
     for (const auto& [i, th] : street) {
         CHECK(q::save::think_from_index(i, 20, 0, o));
         CHECK(o.think == th);
@@ -645,6 +646,69 @@ TEST("save session: the street objects round-trip with their fields at the origi
     CHECK(b.objects().obj(26).x != drone_x || b.objects().obj(26).y != drone_y);
     CHECK_EQ(b.objects().obj(25).variant, 25 - 17 - 1);
     CHECK(b.objects().obj(24).think == q::Think::Spikes);
+}
+
+TEST("save session: a flyer mid-flight and its plasma bolt round-trip and fly on after the load") {
+    auto data = open_data();
+    q::DriveScene a(*data, 2);
+    q::DriveInput idle;
+    // The first periodic spinner, brought down over the cab so that it fires.
+    int fs = -1;
+    for (int f = 0; f < 400 && fs < 0; ++f) {
+        a.simulate(idle, 1);
+        for (int i = 10; i < 30; ++i) {
+            const q::GameObject& o = a.objects().obj(i);
+            if (o.think == q::Think::Vehicle && o.type == 11 && o.state == 22 && o.attack_mode == 5) fs = i;
+        }
+    }
+    CHECK(fs >= 0);
+    q::GameObject& f = a.objects().obj(fs);
+    const auto cab = a.player().cab_state();
+    f.x = cab.x + 300;
+    f.y = cab.y + 200;
+    f.z = -95;
+    f.speed = f.target_speed = 0;
+    f.cooldown = 0;
+    f.vz = 150;
+    int bolt = -1;
+    for (int n = 0; n < 3 && bolt < 0; ++n) {
+        a.simulate(idle, 1);
+        for (int k = 30; k < 48; ++k)
+            if (a.objects().obj(k).think == q::Think::FlyerPlasma) bolt = k;
+    }
+    CHECK(bolt >= 0);
+    CHECK_EQ(f.last_block, 1);  // the SPINNER flag (+0x2e)
+    const q::save::MapBase learned{kTestBase, true};
+    const q::save::SaveImage img = q::save::capture(a.save_session(), q::save::new_game_base(), learned, kDesc);
+    CHECK_EQ(img.think_dword(fs), 19u);    // enemy_vehicle_think
+    CHECK_EQ(img.think_dword(bolt), 117u);  // enemy_plasma_think 0x49778
+    const auto rec = img.object(fs);
+    auto w16 = [&](int off) { return static_cast<int16_t>(rec[static_cast<size_t>(off)] | (rec[static_cast<size_t>(off) + 1] << 8)); };
+    CHECK_EQ(w16(0x48), 22);
+    CHECK_EQ(w16(0x64), 5);  // amode
+    CHECK_EQ(w16(0x28), 11);
+    CHECK_EQ(w16(0x04), f.z);
+    CHECK_EQ(w16(0x3c), f.vz);  // the attack countdown
+    CHECK_EQ(w16(0x3a), f.fall);
+    CHECK_EQ(w16(0x2e), 1);
+    CHECK_EQ(w16(0x32), f.cooldown);
+    const auto brec = img.object(bolt);
+    auto b16 = [&](int off) { return static_cast<int16_t>(brec[static_cast<size_t>(off)] | (brec[static_cast<size_t>(off) + 1] << 8)); };
+    CHECK_EQ(b16(0x4a), a.objects().obj(bolt).lane_dir);
+    CHECK_EQ(b16(0x4c), a.objects().obj(bolt).speed);
+    CHECK_EQ(b16(0x16), 0x180);
+    q::DriveScene b(*data, 3);
+    q::save::MapBase mb = learned;
+    b.load_game(img, mb);
+    const std::string diff = compare_sessions(a, b, true);
+    if (!diff.empty()) throw qtest::Failure{diff.substr(0, 2000)};
+    CHECK(b.objects().obj(bolt).think == q::Think::FlyerPlasma);
+    b.key_down(q::Key::Count);  // (leaves the pause)
+    const int bz = b.objects().obj(bolt).z, vz = b.objects().obj(fs).vz;
+    b.simulate(idle, 1);
+    CHECK_EQ(b.objects().obj(fs).vz, vz - 1);  // the attack run goes on
+    CHECK_EQ(b.objects().obj(fs).attack_mode, 5);
+    if (b.objects().obj(bolt).think == q::Think::FlyerPlasma) CHECK_EQ(b.objects().obj(bolt).z, bz + 7);
 }
 
 TEST("save session: QUARANTINE_SAVES: real saves load and re-save unchanged except the D rows") {

@@ -1084,30 +1084,212 @@ void ObjectSystem::sinking(GameObject& o) {  // 0x1ac80 (state 23, water)
     if (o.z > ctx_.floor + 20) release(ctx_.slot);
 }
 
-// State 22, flying types 11 and 12 (0x48e8c).
+// ---------------------------------------------------------------------------
+// Flying (types 11 spinner and 12 blimp, state 22; actors_spec §4.10,
+// weapons_spec §3.8, where the handler is called enemy_boss_state). The
+// flight modes only change the heading, the target speed and z; the think's
+// usual tail (velocity_and_walls, the speed controller) moves the flyer, and a
+// wall it flies into destroys it.
+
+// veh_state_flying 0x48e8c: PCITY and JCITY dispatch on amode (+0x64), the
+// other cities bob (fly_bob).
 void ObjectSystem::flying(GameObject& o) {
-    if (city_ == 2 || city_ == 3) {
-        // TODO(flying AI): patrol, climb, circle, crash dive, fly away and attack
-        // (amode 0..5, 0x48ef4..0x49290). They hover in place for now.
+    if (city_ != 2 && city_ != 3) {
+        fly_bob(o);
         return;
     }
-    // fly_bob 0x49968: bob up and down.
+    switch (o.attack_mode) {
+        case 0: fly_patrol(o); break;
+        case 1: fly_climb(o); break;
+        case 2: fly_circle(o); break;
+        case 3: fly_crash(o); break;
+        case 4: fly_away(o); break;
+        case 5: fly_attack(o); break;
+        default: break;
+    }
+}
+
+// thdg = the bearing to the cab; tsign = turn_dir * rate; turn when not on it.
+void ObjectSystem::aim_at_cab(GameObject& o, int rate) {
+    int t = atan2_deg(ctx_.cab->x - o.x, o.y - ctx_.cab->y) + 90;
+    if (t > 359) t -= 360;
+    o.target_heading = t;
+    o.turn_sign = turn_dir(o) * rate;
+    if (o.target_heading != o.heading) turn_toward(o, o.turn_sign);
+}
+
+void ObjectSystem::fly_height(GameObject& o, int t) {  // 0x49100
+    if (o.z < t) o.z = std::min(o.z + 2, t);
+    else if (o.z > t) o.z = std::max(o.z - 2, t);
+}
+
+void ObjectSystem::fly_height_tick(GameObject& o, int t) {  // 0x24be4
+    if (!ctx_.cab->anim_tick) return;
+    if (o.z < t) ++o.z;
+    else if (o.z > t) --o.z;
+}
+
+// amode 0, 0x48ef4: the tag-48 flyer. Phase +0x34: 0 turns through the
+// 16 headings of 0x8b4f6 (one per animation tick; its target speed is 0, so
+// it spins on the spot) until the cab is within 40 x 32 units; 1 turns to the
+// cab at fps_div[12] degrees a frame (back to 0 when it is more than 56 x 32
+// away on both axes); 2 fires a plasma bolt as soon as the cooldown allows
+// and returns to 0, the patrol step taken from the heading.
+void ObjectSystem::fly_patrol(GameObject& o) {
+    static constexpr int kPatrol[16] = {0, 25, 45, 75, 90, 115, 135, 165, 180, 205, 225, 255, 270, 295, 325, 345};
+    const VehicleCtx& c = ctx_;
+    switch (o.variant) {
+        case 0:
+            if (c.rel_lat < 40 && c.rel_dep < 40) {
+                o.variant = 1;
+                return;
+            }
+            if (c.cab->anim_tick) {
+                if (++o.flyer_step > 15) o.flyer_step = 0;
+                o.heading = o.target_heading = kPatrol[o.flyer_step];
+            }
+            return;
+        case 1:
+            if (c.rel_lat > 56 && c.rel_dep > 56) {
+                o.variant = 0;
+                return;
+            }
+            aim_at_cab(o, 12);
+            if (std::abs(o.target_heading - o.heading) < 15) o.variant = 2;  // (not wrapped)
+            return;
+        case 2:
+            if (o.cooldown != 0) return;
+            fly_fire(o);
+            o.cooldown = fps_mul(8);
+            o.variant = 0;
+            o.flyer_step = o.heading / 16;  // (0..22: the next step past 15 wraps to 0)
+            return;
+        default: return;
+    }
+}
+
+// amode 1, 0x4947c: climb (to z -10, i.e. down near the ground) until the cab
+// is within 32 x 32 units, then patrol. The handler switches on the amode
+// copy 0x93868, which is always 1 here; its amode-0 branch (climb to -80 and
+// circle over the home cell +0x3a/+0x3c or the goal's cell) and amode-2
+// branch (stopped: cruise 12 along the road) are dead code. Nothing sets
+// amode 1 in the shipped game either (only a loaded save can).
+void ObjectSystem::fly_climb(GameObject& o) {
+    fly_height(o, -10);
+    if (ctx_.rel_lat < 32 && ctx_.rel_dep < 32) o.attack_mode = 0;
+}
+
+// amode 2, 0x49158: circle 1 degree a frame for +0x3c frames, then crash
+// (+0x3a == 0) or fly away. SPINNER (sound 10) once when within 48 x 32
+// units (flag +0x2e). Reached only from the dead branch of 0x4947c.
+void ObjectSystem::fly_circle(GameObject& o) {
+    if (ctx_.rel_lat < 48 && ctx_.rel_dep < 48 && o.last_block == 0) {
+        play_sound(10);
+        o.last_block = 1;
+    }
+    if (--o.vz < 0) {
+        o.attack_mode = o.fall != 0 ? 4 : 3;
+        return;
+    }
+    int h = o.heading + 1;
+    if (h > 359) h = o.heading - 359;
+    o.heading = o.target_heading = h;
+}
+
+// amode 3, 0x493d4: crash dive (burning: vehicle_draw_fire for type 11). The
+// target speed runs down, z += 12 a frame; at 20 above the floor it blows up
+// as an air burst at twice the size.
+void ObjectSystem::fly_crash(GameObject& o) {
+    if (o.target_speed > 0) --o.target_speed;
+    o.z += 12;
+    if (o.z > ctx_.floor - 20) {
+        o.z = static_cast<int16_t>(ctx_.floor) - 20;
+        vehicle_destroy(o);
+        o.spin = 3;
+        o.size = static_cast<int16_t>(o.size * 2);
+    }
+}
+
+// amode 4, 0x49228: fly away: the target speed runs down, z -= 8 a frame; above
+// z -400 the slot goes idle (obj_set_think_self(street_slot_idle): the spawn
+// cell keeps its "spawned" bit, so a tag-48 flyer that left never returns
+// while the map is loaded, unless the distance despawn below releases it in
+// this same frame).
+void ObjectSystem::fly_away(GameObject& o) {
+    if (o.target_speed > 0) --o.target_speed;
+    o.z -= 8;
+    if (o.z < -400) o.think = Think::StreetIdle;
+}
+
+// amode 5, 0x49290: the periodic spinner's attack run. It sinks towards z -70
+// (one unit per animation tick), heads for the cab at fps_div[4] degrees a
+// frame (actor_set_goal(2), then tsign = turn_dir*4), sounds SPINNER once
+// within 48 x 32 units, and fires a plasma bolt below z -100 within 32 x 32
+// units, every fps_mul[8] frames. After +0x3c (200) frames it flies away.
+void ObjectSystem::fly_attack(GameObject& o) {
+    const VehicleCtx& c = ctx_;
+    fly_height_tick(o, -70);
+    set_goal(o, 2);
+    o.turn_sign = turn_dir(o) * 4;
+    if (o.target_heading != o.heading) turn_toward(o, o.turn_sign);
+    if (c.rel_lat < 48 && c.rel_dep < 48 && o.last_block == 0) {
+        play_sound(10);
+        o.last_block = 1;
+    }
+    if (o.z > -100 && o.cooldown == 0 && c.rel_lat < 32 && c.rel_dep < 32) {
+        fly_fire(o);
+        o.cooldown = fps_mul(8);
+    }
+    if (--o.vz < 0) {
+        o.variant = 0;
+        o.attack_mode = 4;
+    }
+}
+
+// fly_bob 0x49968 (CITY, KCITY, WCITY): bob up and down from table 0x8b516.
+void ObjectSystem::fly_bob(GameObject& o) {
     o.z += kBob[static_cast<size_t>(std::clamp(o.variant, 0, 20))];
     if (ctx_.cab->anim_tick) ++o.variant;
     if (kBob[static_cast<size_t>(std::clamp(o.variant, 0, 20))] == 99) o.variant = 0;
     // (The original then subtracts 360 from a non-zero heading every tick outside
     // WCITY, drifting it negative; treated as a no-op modulo 360.)
     if (city_ == 4 && ctx_.rel_lat < 32 && ctx_.rel_dep < 32) {  // WCITY: aim at the cab
-        int t = atan2_deg(ctx_.cab->x - o.x, o.y - ctx_.cab->y) + 90;
-        if (t > 359) t -= 360;
-        o.target_heading = t;
-        o.turn_sign = turn_dir(o) * 4;
-        if (o.target_heading != o.heading) turn_toward(o, o.turn_sign);
+        aim_at_cab(o, 4);
         if (o.cooldown == 0) {  // boss_mortar_state 0x49968: lobbed plasma shells
             spawn_plasma_shell(o);
             o.cooldown = fps_mul(5);
         }
     }
+}
+
+// enemy_spawn_periodic 0x48a40 (spawn_dispatch, PCITY and JCITY, every 40
+// animation ticks): a spinner (group 0x8b4ec[city]) 2048 units from the cab
+// in one of 45 directions (cab heading + rand8*16 degrees), at z -140..-203,
+// heading for the cab in attack mode 5 for 200 frames.
+void ObjectSystem::spawn_periodic_flyer(const CabState& cab) {
+    static constexpr int kGroup[5] = {6, 6, 5, 4, 0};  // 0x8b4ec
+    const int s = street_pool_alloc(0, kPoolSize);
+    if (s == -1) return;
+    GameObject& o = obj(s);
+    spawn_init(s, kGroup[city_], 0, 22);
+    clear_motion_fields(o);
+    if (city_ == 2 || city_ == 3) {
+        o.z = -140 - rand_.next() % 64;
+        o.target_speed = rand_.next() % 32 + 40;
+        o.speed = 64;
+        o.attack_mode = 5;
+        o.tint = city_ == 2 ? 2 : 0;
+    }
+    // obj_place_polar_from_cab 0x2d99c(s, rand8()*16, 0x800): the offset is
+    // in degrees and multiplied by 16 inside (sincos16 reduces the angle).
+    const SinCos sc = sincos16(cab.heading16 + rand_.next() * 256);
+    o.x = cab.x + ((sc.s * 0x800) >> 11);
+    o.y = cab.y + ((sc.c * 0x800) >> 11);
+    int h = atan2_deg(cab.x - o.x, o.y - cab.y) + 90;  // the bearing to the cab
+    if (h > 359) h -= 360;
+    o.heading = o.target_heading = h;
+    o.vz = 200;               // +0x3c: frames of attack
+    o.fall = rand_.next() % 2;  // +0x3a: crash or fly away after circling (amode 2)
 }
 
 // ---------------------------------------------------------------------------

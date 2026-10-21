@@ -255,6 +255,28 @@ struct EnemyWeaponCode {
         }
     }
 
+    // enemy_plasma_think 0x49778 (weapons_spec §3.8, "boss_plasma_think"): the
+    // PCITY/JCITY flyers' bolt falls fps_div[18] a frame along its heading
+    // (+0x4a) at speed +0x4c; it costs the cab 3 and splats the windscreen, or
+    // fizzles out below the ground under where it was at the frame's start.
+    static void flyer_plasma(O& s, int slot, const CabState& cab) {
+        GameObject& o = s.obj(slot);
+        const int g = s.ground_height(o.x, o.y, o.z);
+        o.z += s.fps_div(18);
+        if (s.touches_player(o, cab)) {
+            s.player_op(PlayerOp::Damage, 3);
+            s.windscreen_splat_spawn((s.rand_.next() & 1) == 0 ? 2 : 0, -1);
+            s.kill(slot);
+            return;
+        }
+        s.move_polar(o, s16(f4a(o) << 4), f4c(o));
+        if (o.z > g) {
+            s.kill(slot);  // (no explosion)
+            return;
+        }
+        s.draw_single(s.art_.bank(ArtEplasma), 8, o.x, o.y, o.z, o.size, -1);
+    }
+
     // thrown_obj_think 0x4d2a0: molotovs from the peds and the rooftop throwers.
     static void thrown(O& s, int slot, const CabState& cab) {
         GameObject& o = s.obj(slot);
@@ -574,6 +596,29 @@ void ObjectSystem::spawn_plasma_shell(const GameObject& e) {  // 0x49af4 (WCITY 
     o.frame = 2;
 }
 
+// spawn_boss_plasma 0x4969c (weapons_spec §3.8): a bolt from the flyer at its
+// heading, with speed trunc(sqrt(dx*dx + dy*dy) / 7) of the distance to the
+// cab (x87; the squares are 32-bit). fps_div of more than 319 would read past
+// the original's table (bolts fired from more than about 2200 units, only
+// possible from the patrol's aim); the port extends the formula.
+void ObjectSystem::fly_fire(const GameObject& e) {
+    const int s = obj_spawn(Think::FlyerPlasma, 2);
+    if (!s) return;
+    GameObject& o = obj(s);
+    const CabState& cab = *ctx_.cab;
+    o.x = e.x;
+    o.y = e.y;
+    o.z = e.z;
+    o.size = 0x180;
+    f4a(o) = f52(o) = e.heading;
+    f34(o) = 0;
+    const uint32_t dx = static_cast<uint32_t>(cab.x - o.x), dy = static_cast<uint32_t>(cab.y - o.y);
+    const int d2 = static_cast<int32_t>(dx * dx + dy * dy);
+    // A negative square (overflow) is a NaN to the FPU: fistp stores the
+    // integer indefinite 0x80000000, whose low word is 0.
+    f4c(o) = d2 < 0 ? 0 : s16(static_cast<int>(std::trunc(std::sqrt(static_cast<double>(d2)) * (1.0 / 7.0))));
+}
+
 void ObjectSystem::spawn_thrown(const GameObject& e, int z, int vz, int speed, int size, int dir) {
     const int s = obj_spawn(Think::ThrownObject, 2);
     if (!s) return;
@@ -850,6 +895,7 @@ void ObjectSystem::run_enemy_weapon(int slot, const CabState& cab) {
         case Think::CitygunBullet: E::turret_bullet(*this, slot, cab); break;
         case Think::MissileGun: E::missile_gun(*this, slot, cab); break;
         case Think::MolotovThrower: E::molotov_thrower(*this, slot, cab); break;
+        case Think::FlyerPlasma: E::flyer_plasma(*this, slot, cab); break;
         default: break;
     }
 }

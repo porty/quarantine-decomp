@@ -24,8 +24,9 @@
 // The street objects of the map tags 1..30 and 50..55 (the hazards, the
 // missile launchers and the drones, actors_spec §6) are in street_objects.cpp.
 //
-// Not ported yet (each place carries a TODO): the periodic flyer and the
-// flying AI of PCITY/JCITY.
+// The flyers (vehicle types 11 and 12 in state 22: the tag-38/48 flyers, the
+// periodic spinners of PCITY/JCITY and their plasma bolts, actors_spec §4.10,
+// weapons_spec §3.8) are in vehicle_ai.cpp and enemy_weapons.cpp.
 
 #include <array>
 #include <cstdint>
@@ -124,6 +125,7 @@ enum class Think : uint8_t {
     CitygunBullet,     // citygun_bullet_think 0x4db28
     MissileGun,        // 0x4f1fc: the trigger-zone missile gun (street pool, zones 5..9)
     MolotovThrower,    // 0x4cf98: map tag 39 (street pool, invisible)
+    FlyerPlasma,       // enemy_plasma_think 0x49778: the PCITY/JCITY flyers' plasma bolt (group 2)
     // Mission actors (mission_actors.cpp, fares_missions_spec §3)
     TossedPackage,     // tossed_package_think 0x32324 (group 0)
     RandomExplosions,  // random_explosions_think 0x46448: the bomb job's success (group 0)
@@ -448,6 +450,7 @@ private:
     void spawn_dropped_mine(const GameObject& o, int dang);  // 0x21d8c
     void spawn_walking_mine(const GameObject& o, int mode);  // 0x22fbc
     void spawn_plasma_shell(const GameObject& o);  // 0x49af4
+    void fly_fire(const GameObject& o);          // 0x4969c: the flyers' plasma bolt
     void spawn_thrown(const GameObject& o, int z, int vz, int speed, int size, int dir);  // molotov
     void spawn_trigger_zones();                  // 0x25350: turrets and missile guns
     void pick_probe_cell(const CabState& cab);
@@ -566,7 +569,18 @@ private:
     void back_off(GameObject& o);
     void falling(GameObject& o);
     void sinking(GameObject& o);
-    void flying(GameObject& o);
+    void flying(GameObject& o);                  // veh_state_flying 0x48e8c (state 22)
+    void fly_patrol(GameObject& o);              // amode 0: 0x48ef4
+    void fly_climb(GameObject& o);               // amode 1: 0x4947c
+    void fly_circle(GameObject& o);              // amode 2: 0x49158
+    void fly_crash(GameObject& o);               // amode 3: 0x493d4
+    void fly_away(GameObject& o);                // amode 4: 0x49228
+    void fly_attack(GameObject& o);              // amode 5: 0x49290
+    void fly_bob(GameObject& o);                 // 0x49968 (the other cities)
+    void fly_height(GameObject& o, int t);       // 0x49100: 2 units a frame towards t
+    void fly_height_tick(GameObject& o, int t);  // 0x24be4: 1 unit per animation tick towards t
+    void aim_at_cab(GameObject& o, int rate);    // the bearing to the cab, tsign = turn_dir*rate, turn
+    void spawn_periodic_flyer(const CabState& cab);  // enemy_spawn_periodic 0x48a40
     void vehicle_destroy(GameObject& o);
     void wreck_flip(GameObject& o);  // 0x3dd54
     void state_destroyed(GameObject& o);

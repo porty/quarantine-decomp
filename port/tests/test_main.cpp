@@ -1,8 +1,11 @@
 #include "test.h"
 
-int main() {
+// quar_tests [substring]: only the tests whose name contains it.
+int main(int argc, char** argv) {
+    const std::string filter = argc > 1 ? argv[1] : "";
     int passed = 0, failed = 0, skipped = 0;
     for (const auto& c : qtest::registry()) {
+        if (!filter.empty() && std::string(c.name).find(filter) == std::string::npos) continue;
         try {
             c.fn();
             ++passed;
