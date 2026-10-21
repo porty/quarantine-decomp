@@ -1,0 +1,48 @@
+2053c ped13_gen_think_unused     # spawns up to 10 type-13 peds; only referenced from think table 0x8b2e8 (idx 121)
+20640 ped13_gen_init_unused      # installs 0x2053c; only referenced from think table 0x8b2e8 (idx 111)
+2d3a8 splat_lists_reset          # level_start: 12 splat entries 0x8e9d0.. and splat_list = -1
+30860 game_clock_reset           # timer_ticks lo, clock_seconds, minutes 0x937d6, hours 0x937de = 0
+3eef0 dead_explosion_think       # installed only by the unreferenced 0x3ef48; not in table 0x8b2e8
+3ef48 dead_explosion_init        # no callers
+8afa0 save_block_table           # 104 x {u32 addr, s16 size, u16 pad}, ends at size <= 0 (save_format_spec.md)
+8b2e8 save_think_table           # 125 think pointers + 0; obj +0 is saved as an index into it
+864e2 load_start_paused          # set by options_menu_select after a load: no obj_clear_all/core spawn, pause_flag=1, player_state=2
+864e4 zone_welcome_flag          # after leave_scity: overlay_message_id 3 instead of 1
+8ae44 save_desc_ptrs             # 5 char* -> 40-byte slot description buffers 0x82ee0 + 0x2c*i
+8e6b0 install_dir                # NORMAL.DAT text; "%s\\save%d.gam"
+8ed4a start_cash                 # GAME.ENC word 0, restored by reset_player_inventory
+932f8 map_grid_ptr               # heap pointer to the u16 map cells (malloc 26000 in alloc_map_buffers)
+937bc map_width                  # word: cells per map row (high word of dword 0x937ba)
+93310 cab_cell_ptr               # &map[cam.x>>9 + W*(cam.y>>9)]
+93504 fare_scan_rec_ptr          # dword, write-only: &fare_scan_record 0xa9c28 or 0
+934fc fare_waiting_flag          # word, set 1 at hail, 0 at drop; read only as part of dword 0x934fc>>16
+937d6 clock_minutes              # game_clock_update 0..59
+937de clock_hours                # game_clock_update
+93414 save_unref_93414           # dword, saved, no code references
+937e2 save_unref_937e2           # word, saved, no code references
+937e8 save_unref_937e8           # word, saved, no code references
+937dc save_unref_937dc           # word, saved, no code references
+937fa cam_script_decay           # word, only the uncalled sub_31688 decays it by 0x937e6
+937e6 cam_script_decay_step      # word
+9380e cam_script_row1            # word, player_cam_script row + 1 (0 = off)
+937f6 cam_script_index           # word
+88c3c hazard_damage_ctr          # word, player_hazard_damage frame counter
+88a68 battery_flash_ctr          # word, hazard battery flash counter
+870b0 gang_target_idx            # word, street-pool index the compass follows (-1 none)
+a91ce boss_max_hp                # word
+a91d2 mission_vehicle_speed      # word
+92588 repair_items               # 5 x {u16 type, u16 ?, u16 amount, u16 ?}: 0 ?, 1 battery, 2 armour, 3 nitro, 4 ?
+92598 armour_type                # u16 0 none, 1 steel, 2 titanium, 3 plastisteel
+9259c armour_points              # u16
+93920 hull                       # s16 400 = 100%
+93926 cash                       # s16
+93140 missil_params              # 64 s16 MISSIL values of the current job
+a91e0 save_filename_buf          # sprintf target of make_save_filename
+a9246 save_menu_exit             # word
+a9248 load_confirmed             # word: load_game now
+a924a save_menu_mode             # word: 0 save, 1 load
+a924c save_menu_msg              # word: prompt id (7 no game saved, 11 saved)
+a924e save_menu_slot             # word 0..4
+a9250 save_menu_editing          # word
+a9252 load_menu_confirm          # word: Y/N prompt shown
+a9254 save_countdown             # word: 1 = save now, then frames to 31

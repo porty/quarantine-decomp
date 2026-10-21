@@ -13,6 +13,7 @@ Game files: `extracted/Q/` (main exe `SKIPIT.EXE`, Watcom C/C++32 + DOS/4GW LE),
 | `notes/sprites.md` | `.SPR` (count + w/h table + raw 8bpp; linear vs Mode-X plane order), loaders and draw routines |
 | `notes/maps.md` | `.MAP` grid, `.BLK` 3D block geometry, `.BSP` (debug output, not input), `COLLDAT`/`TRIGDAT`, per-level `*%d.DAT` |
 | `notes/text_audio.md` | `.ENC` (XOR 0x55 text / plain u16 tables), missions (`MISSIL*.IMG` are text), `.VOC`, CD audio, saves, config files |
+| `notes/save_format_spec.md` | SAVE0-4.GAM: the 7003-byte layout (104 memory blocks), object-table think indices, map pointers, load sequence, port design |
 
 ## Tools (`tools/`, run with `python3 -I`)
 - `le_extract.py SKIPIT.EXE out/le` — LE loader: objects + fixups → `out/le/obj{1,2,3}.bin` (code @0x10000, 16-bit joystick @0x70000, data @0x80000)
