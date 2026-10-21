@@ -306,7 +306,7 @@ void DriveScene::after_frame() {
     switch (door) {
         case DoorEvent::Repair:
         case DoorEvent::WeaponKing:
-            // TODO(bays): bay_sequence 0x1101c and the shop screens. Until
+            // TODO(bays): bay_sequence 0x10df4 and the shop screens. Until
             // then the door shows the bay's name for two seconds.
             bay_message_ = ui_.place[door == DoorEvent::Repair ? 1 : 3];
             overlay_timer_ = 2 * static_cast<int>(Player::kStepHz);

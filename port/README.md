@@ -26,17 +26,41 @@ copyrighted game files. Public builds should let players supply their own files.
 Options:
 - `--data PATH`: the game directory. Otherwise `$QUARANTINE_DATA` is used, then `../extracted/Q` and nearby paths are tried.
 - `--show NAME`: start on a particular IMG, ZZZ or SPR file.
-- `--drive N` (0-5): start a game in city N (from the zone's start; SCITY from a tunnel entrance).
+- `--drive N` (0-5): start a game in city N at once, without the front end (from the zone's start; SCITY: the debug start).
+- `--skip-intro`: start at the options menu (also `skip_intro = 1` in the config file).
+- `--debug`: development keys: F5/F6/F7 switch scenes, 1-6 switch city while driving. `--drive`, `--city` and `--show` turn them on too.
 - `--city N` (0-5): start in the city viewer, optionally with `--camera x,y,z,heading` (world units; heading in degrees, 0 = +y).
 - `--screenshot FILE.bmp`: render one frame headlessly and exit. Use `SDL_VIDEO_DRIVER=dummy` to run without a window.
 
+Configuration: `quarantine.ini` in SDL's preference directory (`~/.local/share/GameTek/Quarantine/` on Linux).
+Missing file or keys mean the defaults; see `../notes/frontend_spec.md` §8.3.
+```
+[video]
+fullscreen = 0      ; 1 = start fullscreen (Alt+Enter or F11 toggles)
+aspect = 4:3        ; 4:3 like a CRT, or 1:1 for square pixels at an integer scale
+scale = 3           ; initial window scale
+[keys]              ; driving actions only, SDL key names: accelerate brake left right fire cycle_weapon
+accelerate = Up     ; front_gun nitro jump look_left look_ahead look_right map eject next_target pause cd_track
+[game]
+skip_intro = 0
+```
+
 ## Current state
-- **F7: drive mode (a new game, zone 1).** The cab with the original driving model (notes/driving_spec.md), simulated at
+- **The front end** (`src/frontend`, notes/frontend_spec.md). Started without options the game runs like the
+  original: the GameTek and Imagexcel logos (any key skips them), the title animation with its song, the
+  slide show, INTRO.FLI and the scrolling prologue, looping until a key during the title; then the options
+  menu (↑/↓, Enter or Space; New Game, Load Game and Quit Game, in game also Resume and Save Game). Load and
+  Save are not ported yet. New Game shows the WAIT screen while the level loads, then "WELCOME TO
+  QUARANTINE" until a key, the intro camera and the game. Esc while driving opens the menu (not in SCITY), P
+  pauses. When the hull is gone: GAME OVER with the bullet holes, the "most wanted" folder and its "case
+  closed" stamp, then the menu. Leaving the WHARF's tunnel plays the ending (END.FLI, the slides, the
+  epilogue, the credits; Esc, Enter or Space skips a piece). Copy protection is skipped; CD music is not played.
+- **F7: drive mode (development: a new game in zone 1 at once).** The cab with the original driving model (notes/driving_spec.md), simulated at
   the original's 38 Hz frame rate: ↑ throttle, ↓ brake/reverse, ←/→ steer, Ctrl fire (every frame while
   held), Alt next weapon (it also blocks steering for a frame), Space front machine gun, Tab nitro, Z jump,
   F1/F2/F3 look left/ahead/right, M the overview map, E drop the passenger (or throw the package or bomb),
-  T the next gang member on the compass, 1-6 switch city (debug); Esc quits, except on the map and the exit
-  terminal, where it answers or leaves like the original's Esc. B buys the next weapon (a stand-in until
+  T the next gang member on the compass, P pause, 1-6 switch city (debug); Esc opens the options menu, except
+  on the map and the exit terminal, where it answers or leaves like the original's Esc. B buys the next weapon (a stand-in until
   the shops are ported: a new game owns only the front machine gun). Walls, map objects (obj%d.dat), floor
   heights, gravity, lifts, water and bay doors are in. The view is through the cockpit (CAB.IMG) with
   the split-screen HUD panel (notes/cockpit_hud_spec.md): steering wheel, nitro, money and fare timer,
@@ -66,10 +90,10 @@ Options:
   tail), the mad mob, zombies, football players and zoo, the toilets and the hover boss. Failing switches to
   the mission's B wording; the zone's last mission reveals the password and ends the fares. The exit bay's
   terminal takes the password (a prefix match, three attempts) and opens the SCITY tunnel; its exit lift leads
-  to the next zone (1 → 2 → 0 → 3 → 4). Hull 0 or drowning ends the game (a new one starts).
+  to the next zone (1 → 2 → 0 → 3 → 4) through the WAIT screen. Hull 0 or drowning ends the game.
   All dialogue comes from the user's FARE*.ENC; the ticker, map labels, terminal texts and passwords are read
   from the user's SKIPIT.EXE at run time.
-  Not yet: the repair and weapon shops (their doors show the bay's name), the ending, menus, saving, the fog
+  Not yet: the repair and weapon shops (their doors show the bay's name), saving and loading, the fog
   flash of the bomb job, the street hazards, bombers and launchers, the flying AI of PCITY/JCITY.
   Sound: the 44 effects of the original (37 shipped) through a software mixer; the engine loop's pitch
   follows speed as in the original, and wall impacts and nitro play their effects.
@@ -83,10 +107,11 @@ Options:
 ## Layout
 | Path | Contents |
 |---|---|
-| `src/core/` | `Indexed8` framebuffer and blit, VGA `Palette` (stores 6-bit values like the game) |
+| `src/core/` | `Indexed8` framebuffer and blit, VGA `Palette` (stores 6-bit values like the game), `Scene` and `Key`, `RetraceClock`, `PaletteFade` (the original's fades), `Config` (quarantine.ini parsing) |
 | `src/assets/` | `GameData` (case-insensitive file access), `ByteReader`, decoders: `img` (GIF/IMAGEX LZW), `lzss` (+ ZZZ), `spr`, `city` (MAP, BLK, COLLDAT, per-level DAT), `fare_text` (FARE*.ENC, MISSIL*.IMG, BAY*.DAT), `exe_image` (the LE executable's data object) |
 | `src/world/` | `Level` (one city's data), `BspBuilder` (MAKEBSP port), `Renderer`, fog `colormap`, fixed-point trig, `collision` (floor/roof heights, wall sweep) |
 | `src/game/` | Gameplay: `Player` (cab physics, collisions, height), `ObjectSystem` (slots, street pool, spawner), vehicle AI (`vehicle_ai.cpp`), pedestrians (`peds.cpp`), the player's weapons (`weapons.cpp`), effects and explosions (`effects.cpp`), enemy weapons (`enemy_weapons.cpp`), `ActorArt` (vehicle, ped and weapon sprites, part tables), `Cockpit` (CAB.IMG composite, HUD gauges, firing animations, windscreen splats, side windows, ticker, porthole), `GameState` (the campaign's globals), `FareSystem` (fares, progression, the mission state machine: `fares.cpp`, `missions.cpp`; their actors: `mission_actors.cpp`), `UiText` (strings read from SKIPIT.EXE) |
+| `src/frontend/` | `GameFlow` (the top-level scene: attract, menu, level start, playing, game over, ending), `Sequence` (scripted screens on the 70 Hz retrace / 19 Hz tick clocks), `scripts` (the logos, title, slides, game over, WAIT and ending scripts), `StoryScroller`, `OptionsMenu` |
 | `src/viewer/` | Scenes: `AssetViewer`, `CityViewer`, `DriveScene` with its sub-scenes `MapScreen` (the overview map) and `ExitTerminal`. Independent of SDL. |
 | `src/audio/` | VOC samples, software `Mixer`, `SoundBank` (the game's effect table, engine loop) |
 | `src/platform/` | SDL3 presentation (320x200 stretched to 4:3, pixel-art scaling) and audio output |
