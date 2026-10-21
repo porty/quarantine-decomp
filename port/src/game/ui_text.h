@@ -20,8 +20,15 @@ struct UiText {
     std::array<std::string, 4> place;      // table 0x8c7b4: -, REPAIR BAY, EXIT BAY, WEAPON BAY
     std::array<std::string, 6> district;   // table 0x8c7dc: the five zones and SCITY
     std::array<std::string, 5> welcome;    // 0x82c5c..: "WELCOME TO <zone>" (overlay 3)
-    std::string press_key;                 // 0x82c24
+    std::string press_key;                 // 0x82c24 = [0x89e30]: "PRESS ANY KEY TO CONTINUE"
     std::string game_over;                 // 0x82c40
+    // Overlay messages (notes/frontend_spec.md §4.1, table 0x89e28)
+    std::string welcome_game;              // [0x89e28]: overlay 1, new game
+    std::string press_start;               // [0x89e2c]: overlay 1, second line
+    std::string paused;                    // [0x89e4c]: pause_loop
+    // Story texts for the scroller (§1.4): '\n'-separated lines
+    std::string prologue;                  // 0x8b540, 84 lines
+    std::string epilogue;                  // 0x8bd35, 50 lines
     // Exit terminal (baylink_frame 0x12f94)
     std::string term_welcome, term_prompt, term_aborted, term_tunnel, term_external;
     std::array<std::string, 3> term_fail;  // 1, 2, 3 failed attempts

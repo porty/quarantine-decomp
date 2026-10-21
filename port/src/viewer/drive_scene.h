@@ -5,8 +5,16 @@
 // held), Alt cycles the weapon (and blocks steering for a frame), Space fires
 // the front machine gun, F1/F2/F3 look left/ahead/right, M the overview map,
 // E drops the passenger (or throws the package), T the next gang member.
-// 1-6 switch city (a debug convenience). B is a port convenience until the
+// P pauses, Esc asks for the options menu. 1-6 switch city (a debug
+// convenience, only with debug keys on). B is a port convenience until the
 // shops exist: it buys the next weapon.
+//
+// player_state (word 0x9393a, driving_spec §0): 0 waits for a key under the
+// welcome overlay (the world runs on), 1 plays the intro camera, 2 drives,
+// 3 is dying (GAME OVER and the bullet holes), 4 counts to game over.
+// Under GameFlow (set_managed) the menu, game over, next zone and the ending
+// are requests the flow handles; standalone (tests) they fall back to a new
+// game or the next zone at once.
 //
 // The campaign (notes/fares_missions_spec.md): fares and missions run in the
 // FareSystem; the overview map and the exit terminal are sub-scenes this
@@ -19,6 +27,8 @@
 #include "assets/economy.h"
 #include "assets/enemy_enc.h"
 #include "assets/game_data.h"
+#include "core/fade.h"
+#include "core/retrace_clock.h"
 #include "core/scene.h"
 #include "game/actor_art.h"
 #include "game/cockpit.h"
@@ -34,6 +44,15 @@
 
 namespace q {
 
+// What the driving screen asks of the game flow (game_main's game_state and flags).
+enum class DriveRequest {
+    None,
+    Menu,      // Esc: menu_request_flag 0x9393c
+    GameOver,  // game_state 2
+    NextZone,  // leave_scity: word 0x864e4 = 1, the level restart
+    Ending,    // screen_request 4 from the WHARF's tunnel: play_ending
+};
+
 class DriveScene : public Scene {
 public:
     // Drives in `city` from a road near the map centre (the debug start; tests
@@ -46,11 +65,29 @@ public:
     void render(Indexed8& screen, Palette& palette) override;
     std::string caption() const override;
     void leave() override;
-    bool captures_escape() const override { return map_ || terminal_; }
+    bool captures_escape() const override { return managed_ || map_ || terminal_; }
 
     // A new game (options_menu_select 0x2ad04): start cash and inventory,
-    // zone `zone` (1 for the campaign), the cab at the zone's start.
+    // zone `zone` (1 for the campaign), the cab at the zone's start, the
+    // "WELCOME TO QUARANTINE" overlay (overlay 1).
     void new_game(int zone);
+    // The level restart after leave_scity: the zone's start, overlay 3.
+    void enter_zone(int zone);
+
+    // Front-end integration.
+    void set_managed(bool m) { managed_ = m; }
+    void set_debug_keys(bool d) { debug_keys_ = d; }
+    DriveRequest request() const { return request_; }
+    DriveRequest take_request() { DriveRequest r = request_; request_ = DriveRequest::None; return r; }
+    int next_zone() const { return next_zone_; }
+    // pal_fade_in(game palette) at a level start or when resuming from the menu.
+    void begin_fade_in();
+    bool fading() const { return fade_.active(); }
+    int player_state() const { return player_state_; }
+    int overlay() const { return overlay_; }
+    bool paused() const { return paused_; }
+    // The zone palette as the screen shows it (white flash included).
+    Palette screen_palette() const;
     // The debug city switch (keys 1-6): that zone's level, the game kept.
     void load_city(int city);
     Player& player() { return *player_; }
@@ -87,10 +124,10 @@ private:
     void close_map();
     void close_terminal();
     void load_level(int city);
-    void enter_zone(int zone);  // a level from the zone's start (leave_scity, new game)
     void enter_scity();         // enter_scity 0x2c750
     void leave_scity();         // leave_scity 0x2c854 / play_ending
-    void game_over();
+    void raise(DriveRequest r);
+    void player_state_frame();  // player_think's state machine around the driving
     void apply_porthole();
     void draw_centre_text(Indexed8& view) const;
 
@@ -123,8 +160,18 @@ private:
     int give_index_ = 0;
     int look_ = 0;
     int lift_frames_ = 0;       // frames in the SCITY exit lift (blockanim_scity_exit_lift 0x3fce0)
-    int overlay_ = 0;           // overlay_message_id 0x9392a: 3 welcome (waits for a key), 2 game over
-    int overlay_timer_ = 0;     // game over: frames left; bay placeholder: frames left
+    int overlay_ = 0;           // overlay_message_id 0x9392a: 1/3 welcome (state 0), 2 game over
+    int overlay_timer_ = 0;     // bay placeholder: frames left
+    int player_state_ = 2;      // word 0x9393a; the debug start drives at once
+    int cam_index_ = 0, cam_counter_ = 0;  // player_cam_script: words 0x937f6, 0x9391e
+    int holes_ = 0, holes_div_ = 0, death_count_ = 0;  // player_death_bulletholes: 0x89fa6, 0x8a034, 0x89fa4
+    int state4_count_ = 0;      // word 0x8ed48
+    bool paused_ = false;       // pause_flag 0x93938
+    bool managed_ = false, debug_keys_ = true;
+    DriveRequest request_ = DriveRequest::None;
+    int next_zone_ = 0;
+    RetraceClock clock_;
+    FadeRunner fade_;
     std::string bay_message_;   // the shop placeholder shown through the windscreen
     int games_over_ = 0;
     std::string status_;

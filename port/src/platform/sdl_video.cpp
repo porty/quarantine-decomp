@@ -5,26 +5,26 @@
 
 namespace q {
 
-namespace {
-constexpr int kDisplayW = 320;
-constexpr int kDisplayH = 240;  // 4:3 aspect for a 320x200 mode
-}  // namespace
-
 SdlVideo::~SdlVideo() {
     if (texture_) SDL_DestroyTexture(texture_);
     if (renderer_) SDL_DestroyRenderer(renderer_);
     if (window_) SDL_DestroyWindow(window_);
 }
 
-bool SdlVideo::init(const char* title, int scale, std::string& error) {
-    if (!SDL_CreateWindowAndRenderer(title, kDisplayW * scale, kDisplayH * scale,
-                                     SDL_WINDOW_RESIZABLE, &window_, &renderer_)) {
+bool SdlVideo::init(const char* title, int scale, std::string& error, bool square_pixels, bool fullscreen) {
+    // 4:3: 320x200 stretched to 320x240 and letterboxed; 1:1: exact integer scaling.
+    display_w_ = kScreenW;
+    display_h_ = square_pixels ? kScreenH : 240;
+    SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
+    if (!SDL_CreateWindowAndRenderer(title, display_w_ * scale, display_h_ * scale, flags, &window_, &renderer_)) {
         error = SDL_GetError();
         return false;
     }
+    fullscreen_ = fullscreen;
     SDL_SetRenderVSync(renderer_, 1);
-    SDL_SetRenderLogicalPresentation(renderer_, kDisplayW, kDisplayH,
-                                     SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    SDL_SetRenderLogicalPresentation(renderer_, display_w_, display_h_,
+                                     square_pixels ? SDL_LOGICAL_PRESENTATION_INTEGER_SCALE
+                                                   : SDL_LOGICAL_PRESENTATION_LETTERBOX);
     texture_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
                                  kScreenW, kScreenH);
     if (!texture_) {
@@ -38,6 +38,12 @@ bool SdlVideo::init(const char* title, int scale, std::string& error) {
     SDL_SetTextureScaleMode(texture_, SDL_SCALEMODE_NEAREST);
 #endif
     return true;
+}
+
+void SdlVideo::toggle_fullscreen() {
+    if (!window_) return;
+    fullscreen_ = !fullscreen_;
+    SDL_SetWindowFullscreen(window_, fullscreen_);
 }
 
 void SdlVideo::set_title(const std::string& title) {
@@ -60,7 +66,7 @@ void SdlVideo::present(const Indexed8& screen, const Palette& palette) {
     }
     SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
     SDL_RenderClear(renderer_);
-    SDL_FRect dst{0, 0, kDisplayW, kDisplayH};
+    SDL_FRect dst{0, 0, static_cast<float>(display_w_), static_cast<float>(display_h_)};
     SDL_RenderTexture(renderer_, texture_, nullptr, &dst);
     SDL_RenderPresent(renderer_);
 }

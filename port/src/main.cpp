@@ -13,12 +13,17 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <fstream>
+#include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "assets/game_data.h"
 #include "audio/mixer.h"
 #include "audio/sound_bank.h"
+#include "core/config.h"
+#include "frontend/game_flow.h"
 #include "platform/sdl_audio.h"
 #include "platform/sdl_video.h"
 #include "viewer/asset_viewer.h"
@@ -30,10 +35,13 @@ namespace {
 struct App {
     std::unique_ptr<q::GameData> data;
     q::SdlVideo video;
+    q::Config config;
+    std::unique_ptr<q::GameFlow> flow;           // the game: attract, menus, driving
     std::unique_ptr<q::AssetViewer> asset_viewer;
     std::unique_ptr<q::CityViewer> city_viewer;  // created on first use
-    std::unique_ptr<q::DriveScene> drive_scene;  // created on first use
     q::Scene* scene = nullptr;
+    bool dev_keys = false;  // F5/F6/F7 scene switching (--debug or a development option)
+    std::unordered_map<SDL_Keycode, q::Key> drive_bindings;  // quarantine.ini [keys]
     q::SdlAudio audio;
     q::Mixer mixer{q::SdlAudio::kRate};
     std::unique_ptr<q::SoundBank> sounds;
@@ -47,15 +55,12 @@ struct App {
         if (!city_viewer) city_viewer = std::make_unique<q::CityViewer>(*data, 0);
         return *city_viewer;
     }
-    q::DriveScene& drive() {
-        if (!drive_scene) {
-            drive_scene = std::make_unique<q::DriveScene>(*data, 1);
-            drive_scene->game().crand.seed(static_cast<uint32_t>(std::time(nullptr)));  // srand(time()) 0x101cc
-            drive_scene->new_game(1);  // a new game starts in zone 1 (DOWNTOWN CORE)
-            drive_scene->attach_sound(sounds.get());
-        }
-        return *drive_scene;
+    // F7: back to the game; outside a game, a new game in zone 1 at once.
+    q::Scene& game() {
+        if (flow->phase() != q::GameFlow::Phase::Playing) flow->start_driving(1);
+        return *flow;
     }
+    bool driving() const { return scene == flow.get() && flow->driving(); }
     void switch_to(q::Scene* s) {
         if (s == scene) return;
         if (scene) scene->leave();
@@ -109,8 +114,17 @@ std::optional<q::Key> map_key(SDL_Keycode k) {
         case SDLK_T: return q::Key::T;
         case SDLK_ESCAPE: return q::Key::Escape;
         case SDLK_BACKSPACE: return q::Key::Backspace;
+        case SDLK_P: return q::Key::P;
+        case SDLK_C: return q::Key::C;
+        case SDLK_F4: return q::Key::F4;
         default: return std::nullopt;
     }
+}
+
+bool has_flag(int argc, char** argv, const char* flag) {
+    for (int i = 1; i < argc; ++i)
+        if (std::string(argv[i]) == flag) return true;
+    return false;
 }
 
 std::string arg_value(int argc, char** argv, const char* flag) {
@@ -149,6 +163,36 @@ std::string find_data_dir(int argc, char** argv) {
     return "data";
 }
 
+// quarantine.ini in the preference directory (notes/frontend_spec.md §8.3).
+q::Config load_config() {
+    char* pref = SDL_GetPrefPath("GameTek", "Quarantine");
+    if (!pref) return {};
+    const std::string path = std::string(pref) + "quarantine.ini";
+    SDL_free(pref);
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return {};
+    std::stringstream ss;
+    ss << f.rdbuf();
+    q::Config c = q::parse_config(ss.str());
+    for (const auto& w : c.warnings) SDL_Log("%s: %s", path.c_str(), w.c_str());
+    return c;
+}
+
+// Driving keys from the config: SDL key name -> the action's engine key.
+std::unordered_map<SDL_Keycode, q::Key> drive_bindings(const q::Config& c) {
+    std::unordered_map<SDL_Keycode, q::Key> m;
+    for (const q::DriveAction& a : q::kDriveActions) {
+        const std::string name = c.key_name(a.name);
+        SDL_Keycode k = SDL_GetKeyFromName(name.c_str());
+        if (k == SDLK_UNKNOWN) {
+            SDL_Log("quarantine.ini: unknown key name '%s' for %s; using %s", name.c_str(), a.name, a.default_key);
+            k = SDL_GetKeyFromName(a.default_key);
+        }
+        if (k != SDLK_UNKNOWN) m[k] = a.key;
+    }
+    return m;
+}
+
 void fail(const std::string& msg) {
     SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "%s", msg.c_str());
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Quarantine", msg.c_str(), nullptr);
@@ -162,12 +206,27 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
         return SDL_APP_FAILURE;
     }
     auto app = std::make_unique<App>();
+    app->config = load_config();
+    app->drive_bindings = drive_bindings(app->config);
+    app->dev_keys = has_flag(argc, argv, "--debug") || !arg_value(argc, argv, "--drive").empty() ||
+                    !arg_value(argc, argv, "--city").empty() || !arg_value(argc, argv, "--show").empty();
     std::string dir = find_data_dir(argc, argv);
     try {
         app->data = std::make_unique<q::GameData>(dir);
         app->sounds = std::make_unique<q::SoundBank>(*app->data, app->mixer);
         app->asset_viewer = std::make_unique<q::AssetViewer>(*app->data);
-        app->scene = app->asset_viewer.get();
+        q::GameFlow::Options opt;
+        opt.skip_intro = app->config.skip_intro || has_flag(argc, argv, "--skip-intro");
+        opt.debug = has_flag(argc, argv, "--debug");
+        opt.seed = static_cast<uint32_t>(std::time(nullptr));  // srand(time()) 0x101cc
+        // --drive N: start driving the cab in city N (zones 0-4 from their start, 5 the debug start).
+        if (auto city = arg_value(argc, argv, "--drive"); !city.empty()) {
+            opt.drive_city = std::stoi(city);
+            opt.debug = true;
+        }
+        app->flow = std::make_unique<q::GameFlow>(*app->data, app->sounds.get(), opt);
+        app->scene = app->flow.get();
+        if (!arg_value(argc, argv, "--show").empty()) app->scene = app->asset_viewer.get();
         // --city N [--camera x,y,z,heading]: start in the city viewer.
         if (auto city = arg_value(argc, argv, "--city"); !city.empty()) {
             app->city_viewer = std::make_unique<q::CityViewer>(*app->data, std::stoi(city));
@@ -180,15 +239,6 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
                 app->city_viewer->set_camera(c);
             }
             app->scene = app->city_viewer.get();
-        }
-        // --drive N: start driving the cab in city N.
-        if (auto city = arg_value(argc, argv, "--drive"); !city.empty()) {
-            const int n = std::stoi(city);
-            app->drive_scene = std::make_unique<q::DriveScene>(*app->data, n);
-            app->drive_scene->game().crand.seed(static_cast<uint32_t>(std::time(nullptr)));
-            if (n >= 0 && n < 5) app->drive_scene->new_game(n);  // from the zone's start (SCITY: the debug start)
-            app->drive_scene->attach_sound(app->sounds.get());
-            app->scene = app->drive_scene.get();
         }
     } catch (const std::exception& e) {
         fail(std::string(e.what()) + "\nPass the game directory with --data PATH or set QUARANTINE_DATA.");
@@ -207,7 +257,7 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char** argv) {
         std::exit(ok ? 0 : 1);
     }
     std::string err;
-    if (!app->video.init("Quarantine", 3, err)) {
+    if (!app->video.init("Quarantine", app->config.scale, err, app->config.square_pixels, app->config.fullscreen)) {
         fail("Video init failed: " + err);
         return SDL_APP_FAILURE;
     }
@@ -221,19 +271,29 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event) {
     if (event->type == SDL_EVENT_QUIT) return SDL_APP_SUCCESS;
     if (event->type != SDL_EVENT_KEY_DOWN && event->type != SDL_EVENT_KEY_UP) return SDL_APP_CONTINUE;
     bool down = event->type == SDL_EVENT_KEY_DOWN;
-    if (down && event->key.key == SDLK_ESCAPE && !app->scene->captures_escape()) return SDL_APP_SUCCESS;
-    auto key = map_key(event->key.key);
+    const SDL_Keycode kc = event->key.key;
+    // Fullscreen: Alt+Enter or F11, consumed here (no horn, §8.4).
+    if ((kc == SDLK_RETURN && (event->key.mod & SDL_KMOD_ALT)) || kc == SDLK_F11) {
+        if (down && !event->key.repeat) app->video.toggle_fullscreen();
+        return SDL_APP_CONTINUE;
+    }
+    if (down && kc == SDLK_ESCAPE && !app->scene->captures_escape()) return SDL_APP_SUCCESS;
+    // Driving uses the remappable bindings; menus keep the fixed keys.
+    std::optional<q::Key> key = map_key(kc);
+    if (auto b = app->drive_bindings.find(kc); b != app->drive_bindings.end() && (app->driving() || !down)) {
+        if (!down && key) app->keys.down[static_cast<size_t>(*key)] = false;  // released in either meaning
+        key = b->second;
+    }
     if (key) app->keys.down[static_cast<size_t>(*key)] = down;
     if (!down || event->key.repeat) return SDL_APP_CONTINUE;
     try {
         if (key) {
-            if (*key == q::Key::F5) app->switch_to(app->asset_viewer.get());
-            else if (*key == q::Key::F6) app->switch_to(&app->city());
-            else if (*key == q::Key::F7) app->switch_to(&app->drive());
+            if (app->dev_keys && *key == q::Key::F5) app->switch_to(app->asset_viewer.get());
+            else if (app->dev_keys && *key == q::Key::F6) app->switch_to(&app->city());
+            else if (app->dev_keys && *key == q::Key::F7) app->switch_to(&app->game());
             else app->scene->key_down(*key);
         }
         // Text entry (the exit terminal): letters (upper case), digits and space.
-        const SDL_Keycode kc = event->key.key;
         if (kc >= SDLK_A && kc <= SDLK_Z) app->scene->char_input(static_cast<char>('A' + (kc - SDLK_A)));
         else if (kc >= SDLK_0 && kc <= SDLK_9) app->scene->char_input(static_cast<char>('0' + (kc - SDLK_0)));
         else if (kc == SDLK_SPACE) app->scene->char_input(' ');
@@ -251,6 +311,7 @@ SDL_AppResult SDL_AppIterate(void* appstate) {
     double dt = app->last_ticks ? static_cast<double>(now - app->last_ticks) * 1e-9 : 0.0;
     app->last_ticks = now;
     app->scene->update(app->keys, std::min(dt, 0.1));
+    if (app->flow->quit_requested()) return SDL_APP_SUCCESS;  // Quit Game
     app->scene->render(app->screen, app->palette);
     std::string caption = app->scene->caption();
     if (caption != app->last_caption) {

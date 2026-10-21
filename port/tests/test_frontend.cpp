@@ -2,7 +2,9 @@
 // the story scroller and the configuration file. Text from the user's files
 // is checked by counts and structure only.
 
+#include <algorithm>
 #include <filesystem>
+#include <tuple>
 #include <memory>
 
 #include "assets/game_data.h"
@@ -203,4 +205,231 @@ TEST("sequence: TITLE.FLI loops four times at one tick per frame") {
     silent.voc("explo1.voc", 180).finish(0);
     run_for(silent, 10.0);
     CHECK_EQ(silent.retraces(), 180);  // sound off: wait_frames(180)
+}
+
+// ---------------------------------------------------------------------------
+// Story scroller, menus and the game flow
+
+#include "frontend/game_flow.h"
+#include "frontend/options_menu.h"
+#include "frontend/scripts.h"
+#include "frontend/story_scroller.h"
+#include "game/ui_text.h"
+
+namespace {
+
+void run_flow(q::GameFlow& f, double seconds, double dt = 1.0 / 70) {
+    q::KeyState none;
+    for (double t = 0; t < seconds; t += dt) f.update(none, dt);
+}
+
+template <class Pred>
+bool run_until(q::GameFlow& f, Pred done, double max_seconds, double dt = 1.0 / 70) {
+    q::KeyState none;
+    for (double t = 0; t < max_seconds; t += dt) {
+        if (done()) return true;
+        f.update(none, dt);
+    }
+    return done();
+}
+
+}  // namespace
+
+TEST("story scroller: 13-line window, the prologue ends after 687 steps, the epilogue after 345") {
+    auto data = open_data();
+    q::UiText ui = q::UiText::load(*data);
+    if (!ui.from_exe) SKIP("SKIPIT.EXE not found");
+    CHECK_EQ(std::count(ui.prologue.begin(), ui.prologue.end(), '\n'), 84);
+    CHECK_EQ(std::count(ui.epilogue.begin(), ui.epilogue.end(), '\n'), 50);
+    auto font = q::load_story_font(*data);
+    CHECK_EQ(font->frames.size(), size_t{96});
+    // The end becomes visible when the last line enters the 13-line window.
+    CHECK(!q::story_draw_frame(*font, ui.prologue, 575, nullptr, nullptr));
+    CHECK(q::story_draw_frame(*font, ui.prologue, 576, nullptr, nullptr));
+    q::Palette pal;
+    for (size_t i = 0; i < pal.vga.size(); ++i) pal.vga[i] = static_cast<uint8_t>((i * 7) % 40);
+    for (auto [text, variant, steps] : {std::tuple<std::string, int, int>{ui.prologue, 0, 687}, {ui.epilogue, 1, 345}}) {
+        q::Sequence seq(*data);
+        seq.palette() = pal;
+        q::StoryScroller s(font, text, variant);
+        s.begin(seq);
+        q::Indexed8 out;
+        int n = 1;
+        while (s.step(out)) ++n;
+        CHECK_EQ(n, steps);
+        CHECK_EQ(s.steps(), steps);
+    }
+    // Ink only brightens the band y 6..114.
+    q::Sequence seq(*data);
+    seq.image("endss4.img").finish(0);
+    run_for(seq, 0.1);
+    const q::Indexed8 bg = seq.screen();
+    q::StoryScroller s(font, ui.prologue, 0);
+    s.begin(seq);
+    q::Indexed8 out;
+    for (int i = 0; i < 200; ++i) s.step(out);  // the text starts below a few blank lines
+    int changed = 0;
+    for (int y = 0; y < q::kScreenH; ++y)
+        for (int x = 0; x < q::kScreenW; ++x)
+            if (out.at(x, y) != bg.at(x, y)) {
+                CHECK(y >= 6 && y <= 114);
+                ++changed;
+            }
+    CHECK(changed > 500);
+}
+
+TEST("story scroller: one step per 3 ticks inside a sequence") {
+    auto data = open_data();
+    auto font = q::load_story_font(*data);
+    q::Sequence seq(*data);
+    seq.task(std::make_unique<q::StoryScroller>(font, std::string("A\nB\n"), 1)).finish(0);
+    run_for(seq, 60.0);
+    CHECK(seq.done());
+    // NUL visible from step 0: done counts 41 steps -> 41 * 3 ticks.
+    CHECK_EQ(seq.ticks(), 41 * 3);
+}
+
+TEST("options menu: disabled items are skipped, Resume is the in-game default") {
+    auto data = open_data();
+    q::OptionsMenu fe(*data, nullptr, false);
+    CHECK_EQ(fe.cursor(), int{q::OptionsMenu::NewGame});
+    CHECK(!fe.enabled(q::OptionsMenu::Resume));
+    CHECK(!fe.enabled(q::OptionsMenu::SaveGame));
+    fe.key_down(q::Key::Down);
+    CHECK_EQ(fe.cursor(), int{q::OptionsMenu::LoadGame});
+    fe.key_down(q::Key::Down);
+    CHECK_EQ(fe.cursor(), int{q::OptionsMenu::QuitGame});
+    fe.key_down(q::Key::Down);
+    CHECK_EQ(fe.cursor(), int{q::OptionsMenu::QuitGame});
+    fe.key_down(q::Key::Up);
+    fe.key_down(q::Key::Up);
+    fe.key_down(q::Key::Up);
+    CHECK_EQ(fe.cursor(), int{q::OptionsMenu::NewGame});
+
+    q::OptionsMenu in(*data, nullptr, true);
+    CHECK_EQ(in.cursor(), int{q::OptionsMenu::Resume});
+    for (int i = 0; i < 3; ++i) in.key_down(q::Key::Down);
+    CHECK_EQ(in.cursor(), int{q::OptionsMenu::QuitGame});
+    in.key_down(q::Key::Up);
+    CHECK_EQ(in.cursor(), int{q::OptionsMenu::SaveGame});
+}
+
+TEST("options menu: selections fade out first; Load and Save report at once") {
+    auto data = open_data();
+    q::OptionsMenu m(*data, nullptr, false);
+    CHECK(m.fading());
+    m.key_down(q::Key::Enter);  // ignored while fading in
+    m.update(0.5);
+    CHECK(!m.fading());
+    CHECK_EQ(m.take_choice(), int{q::OptionsMenu::kNone});
+    m.key_down(q::Key::Down);
+    m.key_down(q::Key::Space);
+    CHECK_EQ(m.take_choice(), int{q::OptionsMenu::LoadGame});
+    CHECK(!m.fading());
+    m.key_down(q::Key::Up);
+    m.key_down(q::Key::Enter);
+    CHECK(m.fading());
+    CHECK_EQ(m.take_choice(), int{q::OptionsMenu::kNone});
+    m.key_down(q::Key::Down);  // no input while fading out
+    m.update(0.5);
+    CHECK_EQ(m.take_choice(), int{q::OptionsMenu::NewGame});
+    CHECK_EQ(m.cursor(), int{q::OptionsMenu::NewGame});
+    q::Indexed8 s;
+    q::Palette p;
+    m.render(s, p);
+    for (uint8_t v : p.vga) CHECK_EQ(+v, 0);
+}
+
+TEST("game flow: attract -> menu -> new game -> welcome -> drive -> menu -> resume") {
+    auto data = open_data();
+    q::GameFlow f(*data, nullptr, {});
+    CHECK(f.phase() == q::GameFlow::Phase::Attract);
+    run_flow(f, 1.0);
+    f.key_down(q::Key::A);  // skips the logos to the title
+    run_flow(f, 0.3);
+    CHECK(f.sequence()->current_label() == "title");
+    f.key_down(q::Key::Space);  // a key during TITLE.FLI ends the attract loop
+    CHECK(run_until(f, [&] { return f.phase() == q::GameFlow::Phase::Menu; }, 2.0));
+    CHECK(!f.menu()->in_game());
+    run_flow(f, 0.5);
+    f.key_down(q::Key::Enter);  // New Game
+    CHECK(run_until(f, [&] { return f.phase() == q::GameFlow::Phase::Playing; }, 10.0));
+    q::DriveScene* d = f.drive();
+    CHECK(d != nullptr);
+    CHECK_EQ(d->overlay(), 1);  // WELCOME TO QUARANTINE (§4.1)
+    CHECK_EQ(d->player_state(), 0);
+    CHECK_EQ(d->game().zone, 1);
+    run_flow(f, 1.0);
+    CHECK_EQ(d->player_state(), 0);  // waits for a key; the world runs on
+    f.key_down(q::Key::Enter);
+    CHECK_EQ(d->overlay(), 0);
+    CHECK_EQ(d->player_state(), 1);  // intro camera: 25 values, 2 frames each
+    run_flow(f, 1.0);
+    CHECK_EQ(d->player_state(), 1);
+    run_flow(f, 0.5);
+    CHECK_EQ(d->player_state(), 2);
+    CHECK(f.driving());
+    f.key_down(q::Key::Escape);
+    CHECK(run_until(f, [&] { return f.phase() == q::GameFlow::Phase::Menu; }, 2.0));
+    CHECK(f.menu()->in_game());
+    CHECK_EQ(f.menu()->cursor(), int{q::OptionsMenu::Resume});
+    run_flow(f, 0.5);
+    f.key_down(q::Key::Enter);
+    CHECK(run_until(f, [&] { return f.phase() == q::GameFlow::Phase::Playing; }, 2.0));
+    CHECK(f.drive() == d);
+    CHECK(d->fading());
+    run_flow(f, 0.5);
+    CHECK(!d->fading());
+}
+
+TEST("game flow: pause freezes the game; dying shows GAME OVER, the folders, then the menu") {
+    auto data = open_data();
+    q::GameFlow::Options opt;
+    opt.drive_city = 1;
+    q::GameFlow f(*data, nullptr, opt);
+    q::DriveScene* d = f.drive();
+    CHECK(f.phase() == q::GameFlow::Phase::Playing);
+    d->key_down(q::Key::Enter);
+    run_flow(f, 2.0);
+    CHECK_EQ(d->player_state(), 2);
+    const int secs = d->game().game_seconds;
+    f.key_down(q::Key::P);
+    CHECK(d->paused());
+    run_flow(f, 3.0);
+    CHECK_EQ(d->game().game_seconds, secs);  // B5 fixed: the pause is not game time
+    f.key_down(q::Key::X);
+    CHECK(!d->paused());
+    d->player().damage(100000);
+    run_flow(f, 0.1);
+    CHECK_EQ(d->player_state(), 3);
+    CHECK_EQ(d->overlay(), 2);
+    // 10 holes and 20 more counts, one per 3 frames, then 3 frames of state 4
+    CHECK(run_until(f, [&] { return f.phase() == q::GameFlow::Phase::Transition; }, 4.0));
+    CHECK(f.sequence() != nullptr);
+    run_flow(f, 5.0);
+    CHECK(f.phase() == q::GameFlow::Phase::Transition);  // FOLDERF6 waits for a key
+    f.key_down(q::Key::Space);
+    CHECK(run_until(f, [&] { return f.phase() == q::GameFlow::Phase::Menu; }, 2.0));
+    CHECK(!f.menu()->in_game());
+}
+
+TEST("ending: the whole sequence runs about 1.5 minutes; Enter skips a piece, other keys do not") {
+    auto data = open_data();
+    q::UiText ui = q::UiText::load(*data);
+    auto font = q::load_story_font(*data);
+    q::Sequence s(*data);
+    q::build_ending(s, font, ui.epilogue);
+    run_for(s, 200.0);
+    CHECK(s.done());
+    CHECK_EQ(s.result(), int{q::kToMenu});
+    const double secs = s.retraces() / 70.0;
+    CHECK(secs > 80 && secs < 105);
+    q::Sequence t(*data);
+    q::build_ending(t, font, ui.epilogue);
+    run_for(t, 2.0);
+    t.key_down(q::Key::A);
+    t.key_down(q::Key::Enter);  // ends END.FLI
+    run_for(t, 0.6);
+    CHECK(t.retraces() < 3 * 70);
+    CHECK(!t.done());
 }

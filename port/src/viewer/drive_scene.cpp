@@ -13,6 +13,14 @@ namespace {
 constexpr int kNextZone[5] = {3, 2, 0, 4, 1};                                      // word 0x86da0 + 2z (4: the ending)
 constexpr int kTunnelEntry[5][2] = {{3, 1}, {58, 7}, {85, 4}, {90, 2}, {118, 3}};  // 0x86d78
 constexpr int kLiftPhaseEnd = 0x94;  // blockanim_scity_exit_lift: phase > 0x94 -> screen_request 4
+// player_cam_script rows (0x88a6e, 26 words each, 99 ends): row 0 the intro
+// camera (cam.z, absolute: the eye is at 0 on the zone starts' ground of 20).
+constexpr int kIntroCam[] = {12, 10, 8, 6, 4, 2, 0, -2, -4, -5, -5, -4, -3, -2, -1, 0, 1, 2, 1, 0, 0, 0, 0, 0, 0, 99};
+// player_death_bulletholes 0x3ee34: DAMAGE frame 30 at these points (words 0x8a004).
+constexpr int kHoleFrame = 30;
+constexpr int kHoles[10][2] = {{30, 100}, {50, 80},   {90, 84},   {120, 90}, {140, 100},
+                               {170, 107}, {190, 120}, {210, 137}, {230, 111}, {260, 90}};
+constexpr int kSfxGunshot = 0;  // 44MAG.VOC (never shipped: silent)
 
 }  // namespace
 
@@ -90,6 +98,7 @@ void DriveScene::new_game(int zone) {
     map_.reset();
     terminal_.reset();
     enter_zone(zone);
+    overlay_ = 1;  // level_start: 0x864e4 == 0 -> "WELCOME TO QUARANTINE"
     player_->set_armour(0, 0);
 }
 
@@ -100,7 +109,11 @@ void DriveScene::enter_zone(int zone) {
     game_.zone = std::clamp(zone, 0, 4);
     load_level(game_.zone);
     player_->place_zone_start(game_.zone);
-    overlay_ = 3;
+    overlay_ = 3;  // the next zone: "WELCOME TO <zone>"
+    player_state_ = 0;
+    paused_ = false;
+    request_ = DriveRequest::None;
+    holes_ = holes_div_ = death_count_ = state4_count_ = 0;
 }
 
 void DriveScene::enter_scity() {
@@ -113,21 +126,77 @@ void DriveScene::enter_scity() {
 }
 
 void DriveScene::leave_scity() {
-    if (game_.scity_from_zone == 4) {
-        // TODO(ending): play_ending 0x10918 (END.FLI, the slide show, the
-        // epilogue scroller, the credits); then the start menu.
-        status_ = "THE END";
-        new_game(1);
-        return;
-    }
-    enter_zone(kNextZone[game_.scity_from_zone]);
+    next_zone_ = kNextZone[game_.scity_from_zone];
+    raise(game_.scity_from_zone == 4 ? DriveRequest::Ending : DriveRequest::NextZone);
 }
 
-// Hull gone or drowned: GAME OVER (overlay 2) for three seconds, then a new
-// game. TODO(menus): the FOLDERF5/FOLDERF6 screens and the start menu.
-void DriveScene::game_over() {
-    overlay_ = 2;
-    overlay_timer_ = 3 * static_cast<int>(Player::kStepHz);
+// A request for the game flow. Standalone (tests, headless runs) the scene
+// handles it at once: game over and the ending start a new game, the next
+// zone is entered directly, the menu is ignored.
+void DriveScene::raise(DriveRequest r) {
+    if (sound_ && r != DriveRequest::None) sound_->stop_engine();
+    if (managed_) {
+        request_ = r;
+        return;
+    }
+    switch (r) {
+        case DriveRequest::GameOver: ++games_over_; new_game(1); break;
+        case DriveRequest::Ending: status_ = "THE END"; new_game(1); break;
+        case DriveRequest::NextZone: enter_zone(next_zone_); break;
+        default: break;
+    }
+}
+
+void DriveScene::begin_fade_in() {
+    fade_.start_in(level_->palette);
+    clock_.reset();
+}
+
+Palette DriveScene::screen_palette() const {
+    Palette p = level_->palette;  // the cockpit is shown with the zone palette
+    if (objects_->white_flash()) p.vga.fill(63);  // screen_flash_white_think: the DAC all white
+    return p;
+}
+
+// player_think 0x31210 around the driving (state 2 runs step_frame's player
+// part): the welcome wait, the intro camera, dying and the game-over count.
+void DriveScene::player_state_frame() {
+    switch (player_state_) {
+        case 1:  // player_cam_script 0x31604, row 0
+            if (kIntroCam[cam_index_] == 99) {
+                player_state_ = 2;
+                break;
+            }
+            player_->set_cam_z(kIntroCam[cam_index_]);
+            if (--cam_counter_ < 1) {
+                ++cam_index_;
+                cam_counter_ = player_->fps_mul1();
+            }
+            break;
+        case 3:  // dying: GAME OVER over the bullet holes
+            overlay_ = 2;
+            if (death_count_ > 19) {  // (the death camera row is selected but never run)
+                overlay_ = 0;
+                player_state_ = 4;
+            }
+            state4_count_ = 0;
+            break;
+        case 4:
+            if (++state4_count_ > 2) raise(DriveRequest::GameOver);
+            break;
+        default: break;
+    }
+    if (player_state_ >= 3) {  // player_death_bulletholes 0x3ee34, from the main loop
+        if (--holes_div_ < 0) holes_div_ = player_->fps_mul1();
+        if (holes_div_ == 0) {
+            if (holes_ < 10) {
+                ++holes_;
+                if (sound_) sound_->play(kSfxGunshot);
+            } else {
+                ++death_count_;
+            }
+        }
+    }
 }
 
 void DriveScene::apply_porthole() {
@@ -140,10 +209,30 @@ void DriveScene::apply_porthole() {
 void DriveScene::key_down(Key key) {
     if (map_) { map_->key_down(key); return; }
     if (terminal_) { terminal_->key_down(key); return; }
-    if (overlay_ == 3) { overlay_ = 0; return; }  // any key starts the zone
+    if (request_ != DriveRequest::None || fade_.active()) return;
+    if (paused_) {  // pause_loop 0x133b0: any key resumes
+        paused_ = false;
+        accumulator_ = 0;  // the paused time is not game time (fixes B5)
+        return;
+    }
+    if (player_state_ == 0) {  // kbd_any_key: start the intro camera
+        overlay_ = 0;
+        player_state_ = 1;
+        cam_index_ = 0;
+        cam_counter_ = player_->fps_mul1();
+        return;
+    }
+    if (player_state_ != 2) return;  // game_key_commands runs in state 2 only
     int k = static_cast<int>(key) - static_cast<int>(Key::Num1);
-    if (k >= 0 && k < kNumCities) { load_city(k); return; }
+    if (debug_keys_ && k >= 0 && k < kNumCities) { load_city(k); return; }
     switch (key) {
+        case Key::Escape:  // game_key_commands 0x2ccff: not in SCITY nor during mission state 99
+            if (game_.zone != 5 && game_.mission_state != 99) raise(DriveRequest::Menu);
+            break;
+        case Key::P:  // 0x2cea7: pause_flag
+            paused_ = true;
+            if (sound_) sound_->stop_engine();
+            break;
         case Key::Tab: nitro_latch_ = true; break;
         case Key::Ctrl: ctrl_pressed_ = true; break;
         case Key::Alt: alt_pressed_ = true; break;
@@ -180,14 +269,19 @@ void DriveScene::step_frame(const DriveInput& in) {
     keys.special = in.special;
     objects_->spawn_dispatch(player_->cab_state());
     fares_->mission_update(player_->cab_state());  // player_think's first step
-    player_->step(in, keys, renderer_->object_hits(), objects_.get());
-    FareKeys fk;
-    fk.eject = in.eject;
-    fk.map = in.map;
-    fk.target_next = in.target_next;
-    fares_->key_commands(fk, player_->cab_state(), player_->knockback());
-    ctrl_latch_ = keys.fire && in.fire;  // a consumer cleared it, or the key is up
-    alt_latch_ = keys.cycle && in.alt;
+    if (player_state_ == 2) {
+        player_->step(in, keys, renderer_->object_hits(), objects_.get());
+        if (player_->hull() <= 0) player_state_ = 3;
+        FareKeys fk;
+        fk.eject = in.eject;
+        fk.map = in.map;
+        fk.target_next = in.target_next;
+        fares_->key_commands(fk, player_->cab_state(), player_->knockback());
+        ctrl_latch_ = keys.fire && in.fire;  // a consumer cleared it, or the key is up
+        alt_latch_ = keys.cycle && in.alt;
+    } else {
+        player_state_frame();
+    }
     objects_->run_objects(player_->cab_state());
     for (const PlayerOp& op : objects_->take_player_ops()) player_->apply(op);
     objects_->end_frame();
@@ -230,7 +324,8 @@ void DriveScene::after_frame() {
             lift_frames_ = 0;
         }
     }
-    if (overlay_ != 2 && (player_->hull() <= 0 || player_->drowned())) game_over();
+    if (player_state_ == 2 && player_->hull() <= 0) player_state_ = 3;  // hit after the player's step
+    if (player_->drowned() && request_ == DriveRequest::None) raise(DriveRequest::GameOver);  // game_state 2 at once
 }
 
 void DriveScene::open_exit_terminal() {
@@ -272,11 +367,11 @@ void DriveScene::step_sub_screen() {
 void DriveScene::simulate(const DriveInput& in, int n) {
     for (int i = 0; i < n; ++i) {
         if (map_ || terminal_) { step_sub_screen(); continue; }
-        overlay_ = overlay_ == 3 ? 0 : overlay_;  // nobody presses a key in a headless run
-        if (overlay_ == 2) {
-            if (--overlay_timer_ <= 0) { ++games_over_; overlay_ = 0; new_game(1); overlay_ = 0; }
-            continue;
+        if (player_state_ == 0) {  // nobody presses a key in a headless run: drive at once
+            overlay_ = 0;
+            player_state_ = 2;
         }
+        if (request_ != DriveRequest::None || paused_) continue;
         step_frame(in);
         renderer_->advance(1.0 / Player::kStepHz);
         // The original detects map-object contacts while rendering; keep the
@@ -303,15 +398,19 @@ void DriveScene::update(const KeyState& keys, double dt) {
         accumulator_ = 0;
         return;
     }
-    if (overlay_ == 3) { accumulator_ = 0; return; }  // waiting for a key
+    if (fade_.active()) {  // pal_fade_in blocks the game
+        clock_.advance(dt, [&](bool retrace, bool) { if (retrace) fade_.retrace(); });
+        accumulator_ = 0;
+        return;
+    }
+    if (paused_ || request_ != DriveRequest::None) {
+        accumulator_ = 0;
+        return;
+    }
     accumulator_ += dt;
     const double step = 1.0 / Player::kStepHz;
-    while (accumulator_ >= step && !map_ && !terminal_) {
+    while (accumulator_ >= step && !map_ && !terminal_ && request_ == DriveRequest::None) {
         accumulator_ -= step;
-        if (overlay_ == 2) {
-            if (--overlay_timer_ <= 0) { ++games_over_; overlay_ = 0; new_game(1); }
-            continue;
-        }
         if (overlay_timer_ > 0) --overlay_timer_;
         DriveInput in;
         in.up = keys.held(Key::Up);
@@ -336,7 +435,7 @@ void DriveScene::update(const KeyState& keys, double dt) {
     for (int id : objects_->take_sounds()) sounds.push_back(id);
     if (sound_) {
         for (int id : sounds) sound_->play(id);
-        if (!map_ && !terminal_) {
+        if (!map_ && !terminal_ && request_ == DriveRequest::None && !paused_) {
             sound_->update_engine(player_->speed());
             sound_->set_loop(0, objects_->weapons().loop_a);  // the saw (sound_loopA/B)
             sound_->set_loop(1, objects_->weapons().loop_b);
@@ -357,7 +456,13 @@ void DriveScene::draw_centre_text(Indexed8& view) const {
             if (x > kScreenW) { x = 0; y += 8; }
         }
     };
-    if (overlay_ == 3) {
+    if (paused_) {  // draw_paused_message
+        line(ui_.paused, 96, 88);
+        line(ui_.press_key, 96, 96);
+    } else if (overlay_ == 1) {
+        line(ui_.welcome_game, 96, 88);
+        line(ui_.press_start, 96, 96);
+    } else if (overlay_ == 3) {
         line(ui_.welcome[static_cast<size_t>(std::clamp(game_.zone, 0, 4))], 96, 88);
         line(ui_.press_key, 96, 96);
     } else if (overlay_ == 2) {
@@ -370,12 +475,16 @@ void DriveScene::draw_centre_text(Indexed8& view) const {
 void DriveScene::render(Indexed8& screen, Palette& palette) {
     if (map_) { map_->render(screen, palette); return; }
     if (terminal_) { terminal_->render(screen, palette); return; }
-    palette = level_->palette;  // the cockpit is shown with the zone palette
-    if (objects_->white_flash()) palette.vga.fill(63);  // screen_flash_white_think: the DAC all white
+    palette = fade_.active() ? fade_.shown() : screen_palette();
     CockpitMode mode = look_ > 0 ? CockpitMode::LookLeft : look_ < 0 ? CockpitMode::LookRight : CockpitMode::Forward;
     renderer_->set_view_window(Cockpit::view_window(mode));
     renderer_->render(player_->camera(), view_, &objects_->draw_list());
     cockpit_->draw_view_sprites(view_, objects_->screen_sprites());  // splats, side-gun flashes
+    if (holes_ > 0 && mode == CockpitMode::Forward) {  // the death bullet holes, HUD mode 2 only
+        std::vector<ScreenSprite> holes;
+        for (int i = 0; i < holes_; ++i) holes.push_back({ScreenSprite::Damage, kHoleFrame, kHoles[i][0], kHoles[i][1], true});
+        cockpit_->draw_view_sprites(view_, holes);
+    }
     draw_centre_text(view_);
 
     HudState hud;

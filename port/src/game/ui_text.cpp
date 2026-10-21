@@ -35,6 +35,11 @@ UiText UiText::load(const GameData& data) {
     for (size_t i = 0; i < 5; ++i) t.welcome[i] = str(kWelcome[i]);
     t.press_key = str(0x82c24);
     t.game_over = str(0x82c40);
+    t.welcome_game = str(ptr(0x89e28, 0));
+    t.press_start = str(ptr(0x89e28, 1));
+    t.paused = str(ptr(0x89e28, 9));
+    t.prologue = exe->cstr(0x8b540, 4096);
+    t.epilogue = exe->cstr(0x8bd35, 4096);
     t.term_welcome = str(0x81604);
     t.term_prompt = str(0x81630);
     t.term_aborted = str(0x8165c);

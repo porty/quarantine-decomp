@@ -79,6 +79,9 @@ public:
     void place_tunnel(int cell_x, int cell_y);
 
     void set_nitro_count(int n) { nitro_count_ = n; }
+    // player_cam_script 0x31604 writes cam.z directly (the intro camera).
+    void set_cam_z(int z) { cam_z_ = z; }
+    int fps_mul1() const { return fps_mul(1); }  // fps_mul_table[1] (word 0x8f792)
     // Sound effect ids raised during the last steps (drained by the scene).
     std::vector<int> take_sounds() { std::vector<int> s; s.swap(sounds_); return s; }
 

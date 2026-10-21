@@ -127,8 +127,7 @@ void Player::apply(const PlayerOp& op) {
         case PlayerOp::Jump: jump_start(op.a); break;
         case PlayerOp::Spin: spin_add(op.a, op.b); break;
     }
-    // (hull < 1 -> GAME OVER: DriveScene. TODO(game over): player_state 3 and
-    // the bullet holes of weapons_spec §2.8.)
+    // (hull < 1 -> player_state 3: DriveScene.)
 }
 
 void Player::step(const DriveInput& in, WeaponKeys& keys, const std::vector<ObjectHit>& object_hits,

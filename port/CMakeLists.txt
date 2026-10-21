@@ -36,7 +36,11 @@ add_library(quar_engine STATIC
   src/core/config.cpp
   src/core/fade.cpp
   src/core/palette.cpp
+  src/frontend/game_flow.cpp
+  src/frontend/options_menu.cpp
+  src/frontend/scripts.cpp
   src/frontend/sequence.cpp
+  src/frontend/story_scroller.cpp
   src/game/actor_art.cpp
   src/game/cockpit.cpp
   src/game/effects.cpp
