@@ -644,6 +644,7 @@ void DriveScene::render(Indexed8& screen, Palette& palette) {
     palette = fade_.active() ? fade_.shown() : screen_palette();
     CockpitMode mode = look_ > 0 ? CockpitMode::LookLeft : look_ < 0 ? CockpitMode::LookRight : CockpitMode::Forward;
     renderer_->set_view_window(Cockpit::view_window(mode));
+    renderer_->set_fog_distance(objects_->render_fog());
     renderer_->render(player_->camera(), view_, &objects_->draw_list());
     cockpit_->draw_view_sprites(view_, objects_->screen_sprites());  // splats, side-gun flashes
     if (holes_ > 0 && mode == CockpitMode::Forward) {  // the death bullet holes, HUD mode 2 only

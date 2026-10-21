@@ -202,7 +202,7 @@ void ObjectSystem::random_explosions_think(int slot) {
     }
     if (f36(o)-- == 0) {
         obj_spawn(Think::ScreenFlash, 0);
-        // TODO(fog): word 0x88c58 = 300 (the fog flash that decays after it).
+        fog_ = 300;  // word 0x88c58: the floors and objects before the first wall see further
         // The rect becomes rubble (block 0x7f, 0x7e in WCITY); the fare logic
         // writes the map cells at the end of the frame.
         const MissilRecord& m = g.missil;

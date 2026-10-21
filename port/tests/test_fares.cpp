@@ -527,7 +527,19 @@ TEST("headless missions: a BOMB JOB thrown over the target leaves rubble") {
     CHECK_EQ(g.drop_cell_y, 38);
     CHECK_EQ(g.mission_state, 99);
     CHECK_EQ(g.drop_result, 2);
-    for (int i = 0; i < 400 && !s.map(); ++i) s.simulate(idle, 1);
+    // The blast: one white frame with fog 300 (weapons_spec §2.7), the palette
+    // back, then fog_flash_decay meets the walls' 110 and leaves one frame at 120.
+    int white = 0, fog300 = 0, fog120 = 0;
+    for (int i = 0; i < 400 && !s.map(); ++i) {
+        s.simulate(idle, 1);
+        white += s.objects().white_flash();
+        fog300 += s.objects().render_fog() == 300;
+        fog120 += s.objects().render_fog() == 120;
+    }
+    CHECK_EQ(white, 1);
+    CHECK_EQ(fog300, 1);
+    CHECK_EQ(fog120, 1);
+    CHECK_EQ(s.objects().render_fog(), 110);
     CHECK_EQ(s.level().map.at(11, 38).block(), 0x7f);  // the rect became rubble
     CHECK_EQ(g.rubble.size(), 1u);
     CHECK(s.map() != nullptr);

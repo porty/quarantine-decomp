@@ -362,14 +362,18 @@ void ObjectSystem::run_effect(int slot, const CabState& cab) {
         draw_part(ArtBlammog, 12 + f, kBlammogOff[f][0], kBlammogOff[f][1], false, o.x, o.y, o.z, o.size);
     };
     switch (o.think) {
-        case Think::ScreenFlash:  // 0x354b4 -> dac_set_main_palette 0x3547c
-            // The DAC goes white for one frame, then the palette is reloaded.
-            // The fog flash decay that follows only matters for the mission
-            // explosions (which set fog 300); a port treats the flash as one frame.
-            if (f34(o) == 0) {
-                white_flash_ = true;
-                f34(o) = 1;
-            } else {
+        case Think::ScreenFlash:  // screen_flash_white_think 0x354b4: the DAC all white
+            white_flash_ = true;
+            o.think = Think::PaletteReload;
+            return;
+        case Think::PaletteReload:  // dac_set_main_palette 0x3547c (the palette is the scene's again)
+            if (fog_ != 120) o.think = Think::FogDecay;
+            else kill(slot);
+            return;
+        case Think::FogDecay:  // fog_flash_decay 0x35450 (weapons_spec §2.7)
+            fog_ -= 5;
+            if (fog_ < 120) {
+                fog_ = 120;
                 kill(slot);
             }
             return;

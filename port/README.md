@@ -116,7 +116,7 @@ empty slots get the original's "NO GAME SAVED" placeholder files, which the orig
   and spike strips (two global phases that rise and fall with the clock), alone or in their two- and
   three-object combinations; the invisible missile launchers (tags 51/55) and the drones (tags 50/53) that fly
   down the road dropping walking mines. The cab and the vehicles set them off; shot or rammed they explode and
-  come back when their cell is probed again. Not yet: the fog flash of the bomb job, the flying AI of PCITY/JCITY.
+  come back when their cell is probed again. Not yet: the flying AI of PCITY/JCITY.
   Sound: the 44 effects of the original (37 shipped) through a software mixer; the engine loop's pitch
   follows speed as in the original, and wall impacts and nitro play their effects.
 - **F5: asset viewer.** ←/→ steps through assets (IMG, ZZZ and the FLI animations, which play), ↑/↓ pages sprite frames, Tab switches images/sprites.
@@ -153,6 +153,6 @@ has no SDL dependency. It draws into a 320x200 `Indexed8` and a `Palette`.
    passenger porthole~~, ~~the side-view uzi~~, ~~the game-over bullet holes~~
 4. ~~Object system and road traffic~~, ~~pedestrians~~, ~~weapons and enemy attacks~~, ~~fares, missions, the
    overview map, the exit terminal and zone progression~~, ~~street objects (hazards, drones, launchers)~~,
-   then the flying AI, the fog flash
+   ~~the fog flash~~, then the flying AI
 5. Front end: ~~menus~~, ~~bay and shop screens (`.KPG`)~~, ~~the ending~~, ~~save games~~ (the map heap address still to be measured in DOSBox), ~~FLI playback~~, ~~sound effects
    (VOC)~~, CD music

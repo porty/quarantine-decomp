@@ -1215,7 +1215,13 @@ fog_flash_decay 0x35450:          fog_distance -= 5 per frame; if < 120: fog_dis
 - The SHOCKER spawns the white flash but leaves fog alone. So its flash object goes
   white → reload palette → (fog ≠ 120) → decay, which snaps fog from 110 up to 120 and kills.
   The renderer resets fog to 110 after every wall anyway, so this has almost no visible effect.
-  Port: treat the SHOCKER flash as a one-frame white DAC.
+- **Port** (`effects.cpp`, `Renderer::set_fog_distance`): the three thinks are ported as they are. The
+  fog word lives in `ObjectSystem` between frames; the frame's render starts with what the thinks left
+  (slot 48 runs after them) and the walls leave 110, which the port applies after every step on the
+  assumption that each frame draws at least one wall. With the walls' reset the bomb flash shows as one
+  white frame rendered at fog 300 and, two frames later, one frame at 120 (fog_flash_decay takes 110 to 120
+  at once), not the 36-frame fade a wall-less view would give. The original's very first frame starts at
+  100 (the data value); the port starts at 110.
 
 **`random_explosions_think` 0x46448** is spawned by `random_explosions_start` 0x466c4 when a BOMB-type
 mission ends in its target area (0x4627e).

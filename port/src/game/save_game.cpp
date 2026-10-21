@@ -128,6 +128,8 @@ int fixed_index(Think t) {
         case Think::ToiletSpawner: return 116;
         case Think::RandomExplosions: return 120;
         case Think::ScreenFlash: return 123;
+        case Think::PaletteReload: return 122;
+        case Think::FogDecay: return 124;
         default: return -1;
     }
 }

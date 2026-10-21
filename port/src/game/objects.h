@@ -71,7 +71,9 @@ enum class Think : uint8_t {
     JumperGen,   // 0x1d318: tag 37, launches type-6 peds when the cab is near
     // Effects (effects.cpp, weapons_spec §2)
     System,            // slots 48/49: render_view_think / cockpit_overlay_think (never spawned over)
-    ScreenFlash,       // screen_flash_white_think 0x354b4 (group 0)
+    ScreenFlash,       // screen_flash_white_think 0x354b4 (group 0): the DAC all white for a frame
+    PaletteReload,     // dac_set_main_palette 0x3547c: the palette back; on to FogDecay unless fog is 120
+    FogDecay,          // fog_flash_decay 0x35450: fog_distance -5 a frame down to 120
     Explosion,         // explosion_think 0x3da4c: BLAMMOG 12..23
     ExplosionB,        // explosion_think_b 0x3dacc: BLAMMOG 0..11
     ExplosionRelease,  // explosion_think_release 0x3db4c (street pool: releases the map cell)
@@ -351,6 +353,10 @@ public:
     const std::vector<ScreenSprite>& screen_sprites() const { return screen_sprites_; }
     const std::vector<HudBlit>& hud_blits() const { return hud_blits_; }
     bool white_flash() const { return white_flash_; }
+    // fog_distance (word 0x88c58) for this frame's render: what the thinks
+    // left before render_view_cells (slot 48). The render's walls then leave
+    // 110 behind; the port assumes every frame draws a wall.
+    int render_fog() const { return render_fog_; }
     // The side-view uzi arm (UZISPR2, cockpit_uzi_side_draw 0x27258): blitted
     // onto the window picture under the view; frame -1 = not drawn this frame.
     struct UziArm { int frame = -1, x = 0, y = 0; };
@@ -693,6 +699,8 @@ private:
     std::vector<ScreenSprite> screen_sprites_;
     std::vector<HudBlit> hud_blits_;
     bool white_flash_ = false;
+    int fog_ = 110;         // word 0x88c58 between the frames' renders
+    int render_fog_ = 110;  // its value when the last frame was rendered
     UziArm uzi_arm_;
     CabState last_cab_;
 };

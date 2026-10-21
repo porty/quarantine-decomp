@@ -66,6 +66,12 @@ public:
     void render(const Camera& cam, Indexed8& screen, const std::vector<RenderActor>* actors = nullptr);
     // Driving view through the cab uses rows 37..149; the free camera uses the full screen.
     void set_view_window(const ViewWindow& w) { view_ = w; }
+    // fog_distance (word 0x88c58) at the start of the next frame: the floors
+    // and map objects drawn before the first wall use it; every wall sets its
+    // own (by angle) and leaves 110 behind (render_draw_list 0x40d1a/0x40de4).
+    // Only the bomb job's flash raises it (to 300; renderer_spec §8.5).
+    void set_fog_distance(int f) { fog_distance_ = f; }
+    int fog_distance() const { return fog_distance_; }
     // Advances flowing floors (water): the original adds 2 texels per frame;
     // here that is paced at 20 frames per second.
     void advance(double dt) {
@@ -124,6 +130,7 @@ private:
     FogTables fog_;
     std::array<int, 201> row_div_{};
     double flow_ = 0;
+    int fog_distance_ = 110;  // (the original's first frame starts at 100; the port at 110, as after any wall)
     ViewWindow view_;
     TextureAnimator animator_;
     std::vector<ObjectHit> object_hits_;

@@ -204,9 +204,16 @@ void Renderer::visit(const Block& block, const BlockBsp& bsp, int node, const Dr
     }
 }
 
+namespace {
+constexpr int kWallFogReset = 110;  // fog_distance after every wall
+}  // namespace
+
 void Renderer::draw_item(const DrawItem& item, Indexed8& screen) {
     switch (item.kind) {
-        case DrawItem::Kind::Wall: draw_wall(item, screen); break;
+        case DrawItem::Kind::Wall:
+            draw_wall(item, screen);
+            fog_distance_ = kWallFogReset;  // 0x40de4: constant, not the previous value
+            break;
         case DrawItem::Kind::Floor: draw_floor(item, screen); break;
         case DrawItem::Kind::Object: draw_object(item, screen); break;
         case DrawItem::Kind::Actor: draw_actor(item, screen); break;
@@ -220,7 +227,6 @@ void Renderer::draw_item(const DrawItem& item, Indexed8& screen) {
 
 namespace {
 
-constexpr int kFogDefault = 110;  // fog_distance for floors and objects
 
 int proj_x(int vx, int vz) { return static_cast<int16_t>((vx * 256) / std::max(vz, 12) + 160); }
 int proj_y(int h, int cam_z, int vz) { return static_cast<int16_t>(((h - cam_z) * 256) / std::max(vz, 12) + 100); }
@@ -465,8 +471,8 @@ void Renderer::draw_floor(const DrawItem& item, Indexed8& screen) {
     }
     if (sy[top] >= sy[bot] || view_.y0 >= sy[bot] || view_.y1 <= sy[top] || maxx < view_.x0 || minx > view_.x1) return;
 
-    int sh_t = std::clamp((zv[top] * 256) / kFogDefault, 0, 0xFFF);
-    int sh_b = std::clamp((zv[bot] * 256) / kFogDefault, 0, 0xFFF);
+    int sh_t = std::clamp((zv[top] * 256) / fog_distance_, 0, 0xFFF);
+    int sh_b = std::clamp((zv[bot] * 256) / fog_distance_, 0, 0xFFF);
     int sh_step = (sh_b - sh_t) / (sy[bot] - sy[top]);
 
     const long long D = static_cast<long long>(dh) * 256;
@@ -613,7 +619,7 @@ void Renderer::draw_object(const DrawItem& item, Indexed8& screen) {
     if (v.z <= 12) return;
     int sx = proj_x(v.x, v.z), sy = proj_y(o.z, cam_z_, v.z);
     int k = (o.size << 10) / v.z;
-    const Colormap& cm = fog_.for_shade(std::min((v.z * 4) / kFogDefault, 63) << 6);
+    const Colormap& cm = fog_.for_shade(std::min((v.z * 4) / fog_distance_, 63) << 6);
     int src_h = static_cast<int8_t>(spr.h), src_w = static_cast<int8_t>(spr.w);  // header bytes are signed
     int dst_h = (src_h * k) >> 8, dst_w = (src_w * k) >> 8;
     if (dst_w <= 0 || dst_h <= 0) return;

@@ -455,9 +455,9 @@ Table (125 entries). "Opaque" means the port has no `Think` for this function (�
 | 119 | 0x8b4c4 | 0x49894 tagspawn_blimp | `TagInit` for tag 38 |
 | 120 | 0x8b4c8 | 0x46448 random_explosions_think | `RandomExplosions` |
 | 121 | 0x8b4cc | 0x2053c ped13_gen_think_unused | — (Opaque) |
-| 122 | 0x8b4d0 | 0x3547c dac_set_main_palette | — (Opaque) |
+| 122 | 0x8b4d0 | 0x3547c dac_set_main_palette | `PaletteReload` |
 | 123 | 0x8b4d4 | 0x354b4 screen_flash_white_think | `ScreenFlash` |
-| 124 | 0x8b4d8 | 0x35450 fog_flash_decay | — (Opaque) |
+| 124 | 0x8b4d8 | 0x35450 fog_flash_decay | `FogDecay` |
 | 125 | 0x8b4dc | 0 (terminator) | |
 
 ### 2.3 Converting between port `Think` values and indices

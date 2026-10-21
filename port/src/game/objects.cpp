@@ -235,6 +235,10 @@ void ObjectSystem::run_objects(const CabState& cab) {
         else if (s == 3) puffs_think(cab);
         else run_slot(s, cab);
     }
+    // Slot 48 (render_view_cells) renders with the fog the thinks left, and
+    // its walls reset it to 110 (renderer_spec §4.1).
+    render_fog_ = fog_;
+    fog_ = 110;
     cockpit_overlay_screen(cab);  // slot 49: splats and side-gun flashes into the view
     draw_owner_ = -1;
     spawn_cab_ = nullptr;
@@ -256,7 +260,8 @@ void ObjectSystem::run_slot(int s, const CabState& cab) {
             if (s >= kPoolFirst && s < kPoolFirst + kPoolSize) tag_stub_think(s, cab);
             else kill(s);
             break;
-        case Think::ScreenFlash: case Think::Explosion: case Think::ExplosionB: case Think::ExplosionRelease:
+        case Think::ScreenFlash: case Think::PaletteReload: case Think::FogDecay:
+        case Think::Explosion: case Think::ExplosionB: case Think::ExplosionRelease:
         case Think::ExplosionInFace: case Think::ExplosionC:
             run_effect(s, cab);
             break;
