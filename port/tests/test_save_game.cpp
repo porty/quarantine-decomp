@@ -11,6 +11,7 @@
 #include "assets/game_data.h"
 #include "game/save_game.h"
 #include "test.h"
+#include "viewer/drive_scene.h"
 
 namespace {
 
@@ -199,4 +200,394 @@ TEST("save: think mapping: every port think round-trips, every index maps, 125+ 
     CHECK(o.think == Think::Opaque);
     CHECK_EQ(o.orig_think, 53);
     CHECK_EQ(q::save::think_index(o, 20), 53);
+}
+
+// ---------------------------------------------------------------------------
+// Sessions: port -> bytes -> port and bytes -> port -> bytes (§4.7 tests 6-9)
+
+namespace {
+
+constexpr uint32_t kTestBase = 0x01234560;  // a made-up map heap address
+const char* const kDesc = "TEST SAVE";
+
+// The fare spot hail of test_fares.cpp: the cab next to a fare, then into its cell.
+bool hail(q::DriveScene& s, int skip = 0) {
+    const q::Level& lv = s.level();
+    q::DriveInput idle;
+    for (int y = 6; y < lv.map.height; ++y)
+        for (int x = 0; x < lv.map.width; ++x) {
+            if (lv.map.at(x, y).tag() < 60 || skip-- > 0) continue;
+            s.player().spawn(x * 512 + 256, (y - 5) * 512 + 256, 0);
+            s.simulate(idle, 60);
+            s.player().spawn(x * 512 + 256, y * 512 + 200, 0);
+            for (int i = 0; i < 20 && !s.map(); ++i) s.simulate(idle, 1);
+            if (s.map()) return true;
+        }
+    return false;
+}
+
+void close_map(q::DriveScene& s) {
+    q::DriveInput idle;
+    for (int i = 0; i < 3000 && s.map(); ++i) s.simulate(idle, 1);
+}
+
+// Drives around for a while: traffic, peds and tag objects fill the table.
+void drive_a_bit(q::DriveScene& s, int frames) {
+    q::DriveInput in;
+    in.up = true;
+    for (int i = 0; i < frames && !s.sub_screen(); ++i) {
+        in.left = (i / 40) % 3 == 0;
+        in.fire = (i % 50) < 3;
+        s.simulate(in, 1);
+    }
+}
+
+// Every mapped field of the two sessions (§1); the load-time resets of §3.4
+// (speed_fx, the rubble count in the original) are compared by the callers.
+std::string compare_sessions(q::DriveScene& a, q::DriveScene& b, bool cells) {
+    std::ostringstream err;
+    auto eq = [&](const char* what, auto x, auto y) {
+        if (!(x == y)) err << what << ": " << +x << " != " << +y << "\n";
+    };
+    const q::GameState& g = a.game();
+    const q::GameState& h = b.game();
+#define F(f) eq(#f, g.f, h.f)
+    F(zone); F(cash); F(clock_seconds); F(clock_minutes); F(clock_hours); F(per_second_last);
+    F(passenger); F(fare_selector); F(fare_mission_k); F(fare_value); F(fare_elapsed); F(fare_limit);
+    F(fare_waiting); F(fare_dest_gx); F(fare_dest_gy); F(target_x); F(target_y); F(target_kind); F(target_label);
+    F(pickup_ping); F(fare_ped_slot1); F(ready_to_board); F(missions_completed); F(mission_progress);
+    F(fares_until_mission); F(passenger_sprite_idx); F(fares_field); F(mission_type); F(mission_state);
+    F(mission_count); F(mission_target_obj); F(clock_min); F(clock_sec); F(clock_last); F(package_tossed);
+    F(boss_max_hp); F(mission_speed); F(gang_target);
+    F(look.body); F(look.head); F(look.face); F(look.hair); F(look.extra); F(look.hat); F(look.top);
+    F(ticker.id); F(ticker.pos); F(ticker.count);
+    if (cells) F(fare_dest_cell);
+#undef F
+    for (size_t i = 0; i < 64; ++i) eq("missil", g.missil.mp[i], h.missil.mp[i]);
+    eq("rubble", g.rubble.size(), h.rubble.size());
+    for (size_t i = 0; i < std::min(g.rubble.size(), h.rubble.size()); ++i) {
+        eq("rubble.x1", g.rubble[i].x1, h.rubble[i].x1);
+        eq("rubble.h", g.rubble[i].h, h.rubble[i].h);
+    }
+    const q::Player::SaveState p = a.player().save_state(), r = b.player().save_state();
+#define P(f) eq(#f, p.f, r.f)
+    P(x8); P(y8); P(cam_x); P(cam_y); P(cam_z); P(heading); P(view_heading); P(speed); P(nitro_timer);
+    P(bump_step); P(bump_row); P(knockback_mag); P(knockback_dir); P(airborne); P(jump_bounces); P(vz);
+    P(jump_phase); P(spin_frames); P(spin_dir); P(water_state); P(stock.hull); P(stock.armour_level);
+    P(stock.armour); P(stock.nitro); P(stock.battery_type); P(stock.battery_charge); P(battery_flash_ctr);
+    P(hazard_ctr);
+#undef P
+    const q::WeaponState& w = a.objects().weapons();
+    const q::WeaponState& v = b.objects().weapons();
+#define W(f) eq(#f, w.f, v.f)
+    W(inv.current); W(mortar_zone); W(zone_x); W(zone_y); W(wave_x); W(wave_y); W(wave_active);
+    W(wave_heading); W(flash_left); W(flash_right); W(front_flag);
+#undef W
+    for (size_t i = 0; i < 6; ++i) {
+        eq("inv.level", w.inv.level[i], v.inv.level[i]);
+        eq("inv.ammo", w.inv.ammo[i], v.inv.ammo[i]);
+    }
+    for (int slot = 0; slot < 50; ++slot) {
+        const q::GameObject& o = a.objects().obj(slot);
+        const q::GameObject& u = b.objects().obj(slot);
+        const std::string at = "slot " + std::to_string(slot) + " ";
+        auto oe = [&](const char* f, int x, int y) { eq((at + f).c_str(), x, y); };
+        // The think: TagStub comes back as its init (it runs again), free pool
+        // slots as the idle think.
+        q::Think t = o.think;
+        if (t == q::Think::TagStub) t = q::Think::TagInit;
+        if (t == q::Think::Free && slot >= 10 && slot < 30) t = q::Think::StreetIdle;
+        oe("think", static_cast<int>(t), static_cast<int>(u.think));
+        if (t == q::Think::TagInit || t == q::Think::MobSpawner) oe("tag", o.tag, u.tag);
+        const bool ped = q::save::is_ped_record(o);
+#define O(f) oe(#f, o.f, u.f)
+        O(z); O(x); O(y); O(vx); O(vy); O(lane); O(size); O(cls); O(group_index); O(type); O(last_block);
+        O(cooldown); O(variant); O(fall); O(vz); O(radius); O(seq_timer); O(half_height); O(hp); O(state);
+        O(lane_dir); O(speed); O(target_speed); O(turn_sign); O(heading); O(target_heading); O(weapon_rear);
+        O(scratch60); O(scratch62); O(attack_mode); O(mass); O(mission); O(goal_mode); O(goal_x); O(goal_y);
+        oe("frame", o.frame & 0xff, u.frame);
+        oe("hit_cause", o.hit_cause & 0xff, u.hit_cause);
+        oe("tint", static_cast<int8_t>(o.tint), u.tint);
+        if (ped) {
+            oe("walk_timer", static_cast<int8_t>(o.walk_timer), u.walk_timer);
+            O(walk_phase); O(pause); O(cross_line); O(step); O(wait); O(block_lock); O(undo_timer);
+            O(pending_turn); O(special);
+        } else {
+            oe("spin", static_cast<int8_t>(o.spin), u.spin);
+            O(body_angle); O(junction_latch); O(fire_step); O(turret_target); O(flyer_step); O(junction_phase);
+            O(knock); O(knock_dir); O(weapon_front);
+        }
+        if (cells) O(tag_cell);
+#undef O
+    }
+    return err.str();
+}
+
+// A game in zone 1 with a passenger aboard after some driving.
+std::unique_ptr<q::DriveScene> fare_session(const q::GameData& data) {
+    auto s = std::make_unique<q::DriveScene>(data, 1);
+    s->new_game(1);
+    s->game().cash = 40000;  // wraps to a negative s16 in the file, like the original's word
+    if (!hail(*s)) return nullptr;
+    s->map()->key_down(q::Key::Y);
+    close_map(*s);
+    drive_a_bit(*s, 300);
+    return s;
+}
+
+}  // namespace
+
+TEST("save session: port -> bytes -> port keeps every mapped field (fare aboard, learned map base)") {
+    auto data = open_data();
+    auto a = fare_session(*data);
+    CHECK(a != nullptr);
+    CHECK(a->game().passenger);
+    a->game().cash = 40000;
+    a->player().set_battery(2, 77);
+    a->player().set_battery_counters(3, 41);
+    a->game().rubble.push_back({11, 38, 1, 0});
+    int live = 0;
+    for (int slot = 0; slot < 50; ++slot) live += a->objects().obj(slot).think != q::Think::Free &&
+                                                  a->objects().obj(slot).think != q::Think::StreetIdle;
+    CHECK(live > 8);  // traffic, peds, effects and the system slots
+    const q::save::MapBase learned{kTestBase, true};
+    const q::save::SaveImage img = q::save::capture(a->save_session(), q::save::new_game_base(), learned, kDesc);
+    CHECK(img.valid());
+    CHECK_EQ(img.s16(0x93926), 40000 - 65536);
+    std::vector<uint8_t> file = q::save::serialise(img);
+    CHECK(q::save::classify(std::span<const uint8_t>(file)) == q::save::SlotState::Valid);
+    auto parsed = q::save::parse(file);
+    CHECK(parsed.has_value());
+
+    q::DriveScene b(*data, 3);  // a fresh game, in another zone
+    q::save::MapBase mb;        // nothing learned
+    b.load_game(*parsed, mb);
+    CHECK(mb.learned);  // the passenger's destination reveals B
+    CHECK_EQ(mb.value, kTestBase);
+    a->game().cash = 40000 - 65536;  // (what the original's word holds)
+    const std::string diff = compare_sessions(*a, b, true);
+    if (!diff.empty()) throw qtest::Failure{diff.substr(0, 2000)};
+    // The load-time resets (§3.4): stopped, paused, game time 0, rubble back in the map (fix).
+    CHECK_EQ(b.player().save_state().speed_fx, 0);
+    CHECK(b.paused());
+    CHECK_EQ(b.player_state(), 2);
+    CHECK_EQ(b.overlay(), 0);
+    CHECK_EQ(b.game().game_seconds, 0);
+    CHECK_EQ(b.level().map.at(11, 38).block(), 0x7f);
+    for (int i = 10; i < 30; ++i) {
+        const q::Think t = b.objects().obj(i).think;
+        CHECK(t != q::Think::Free);
+    }
+}
+
+TEST("save session: bytes -> port -> bytes is the identity, raw bytes survive") {
+    auto data = open_data();
+    auto a = fare_session(*data);
+    CHECK(a != nullptr);
+    const q::save::MapBase learned{kTestBase, true};
+    const q::save::SaveImage img = q::save::capture(a->save_session(), q::save::new_game_base(), learned, kDesc);
+
+    // apply + capture with no step in between: identical.
+    auto reload = [&](const q::save::SaveImage& in) {
+        auto s = std::make_unique<q::DriveScene>(*data, q::save::saved_zone(in));
+        q::save::MapBase mb = learned;
+        q::save::Session ss = s->save_session();
+        q::save::apply(in, ss, mb);
+        s->objects().load_reset();
+        return s;
+    };
+    auto b = reload(img);
+    q::save::SaveImage again = q::save::capture(b->save_session(), img, learned, kDesc);
+    CHECK(again.bytes == img.bytes);
+
+    // The raw bytes: whatever the port does not write comes from the base.
+    q::save::SaveImage zeros, ones;
+    ones.bytes.fill(0xff);
+    const q::save::SaveImage c0 = q::save::capture(b->save_session(), zeros, learned, kDesc);
+    const q::save::SaveImage c1 = q::save::capture(b->save_session(), ones, learned, kDesc);
+    std::mt19937 rng(7);
+    q::save::SaveImage noisy = img;
+    int raw = 0;
+    for (size_t i = 0; i < q::save::kImageSize; ++i)
+        if (c0.bytes[i] != c1.bytes[i]) {
+            noisy.bytes[i] = static_cast<uint8_t>(rng());
+            ++raw;
+        }
+    CHECK(raw > 300);  // R blocks, the word gaps, unmodelled object bytes, rubble past the count
+    auto c = reload(noisy);
+    const q::save::SaveImage back = q::save::capture(c->save_session(), noisy, learned, kDesc);
+    CHECK(back.bytes == noisy.bytes);
+
+    // Through the full load (DriveScene::load_game) only player_physics_init's speed_fx differs.
+    q::DriveScene d(*data, 0);
+    q::save::MapBase mb = learned;
+    d.load_game(img, mb);
+    q::save::SaveImage full = q::save::capture(d.save_session(), img, learned, kDesc);
+    for (size_t i = 0; i < q::save::kImageSize; ++i)
+        if (full.bytes[i] != img.bytes[i]) CHECK(i >= 175 && i < 179);  // block 12, 0x93418
+}
+
+TEST("save session: map base recovery and the pointers without it") {
+    auto data = open_data();
+    auto a = fare_session(*data);
+    CHECK(a != nullptr);
+    const q::save::MapBase learned{kTestBase, true};
+    q::save::SaveImage img = q::save::capture(a->save_session(), q::save::new_game_base(), learned, kDesc);
+    const q::Level& lv = a->level();
+    // Exact, from a regular fare (type 0) ...
+    CHECK_EQ(img.s16(0x9390e), 0);
+    CHECK_EQ(q::save::recover_map_base(img, lv).value_or(0), kTestBase);
+    // ... and from a PACKAGE (type 7: the rect's corner cell, gx = x1*512 + 256 + ox*256).
+    q::save::SaveImage pkg = img;
+    pkg.put16(0x9390e, 7);
+    const int w = lv.map.width;
+    pkg.put32(0x9350c, 118 * 512 + 256 + 98 * 256);
+    pkg.put32(0x93510, 13 * 512 + 256 + 205 * 256);
+    pkg.put32(0x934f8, kTestBase + 2u * static_cast<uint32_t>(13 * w + 118));
+    CHECK_EQ(q::save::recover_map_base(pkg, lv).value_or(0), kTestBase);
+    // Without a passenger: the objects' cell pointers vote.
+    q::save::SaveImage nop = img;
+    nop.put16(0x88c4c, 0);
+    int ptrs = 0;
+    for (int s = 0; s < 50; ++s) ptrs += a->objects().obj(s).tag_cell >= 0;
+    CHECK(ptrs > 0);  // tag objects (parked cars, peds, generators) hold their cells
+    CHECK_EQ(q::save::recover_map_base(nop, lv).value_or(0), kTestBase);
+    // With B never learned, +0x6c is written as 0 and the cells come back as none.
+    const q::save::SaveImage blind = q::save::capture(a->save_session(), q::save::new_game_base(), q::save::MapBase{}, kDesc);
+    for (int s = 0; s < 50; ++s) {
+        const auto rec = blind.object(s);
+        CHECK_EQ(rec[0x6c] | rec[0x6d] | rec[0x6e] | rec[0x6f], 0);
+    }
+    q::save::SaveImage no_fare = blind;
+    no_fare.put16(0x88c4c, 0);
+    CHECK(!q::save::recover_map_base(no_fare, lv).has_value());
+    // The fare destination still round-trips through the placeholder base.
+    q::DriveScene b(*data, 1);
+    q::save::MapBase mb;
+    b.load_game(blind, mb);
+    CHECK_EQ(mb.learned, q::save::kDefaultMapBaseMeasured);
+    CHECK_EQ(b.game().fare_dest_cell, a->game().fare_dest_cell);
+    for (int s = 0; s < 50; ++s) CHECK_EQ(b.objects().obj(s).tag_cell, -1);
+}
+
+TEST("save session: a loaded fare continues to the drop-off and pays") {
+    auto data = open_data();
+    auto a = fare_session(*data);
+    CHECK(a != nullptr);
+    const int dest = a->game().fare_dest_cell;
+    const int cash = a->game().cash;
+    const q::save::SaveImage img = q::save::capture(a->save_session(), q::save::new_game_base(), q::save::MapBase{}, kDesc);
+    q::DriveScene b(*data, 1);
+    q::save::MapBase mb;
+    b.load_game(img, mb);
+    CHECK(b.paused());
+    q::DriveInput idle;
+    b.simulate(idle, 5);
+    CHECK_EQ(b.game().fare_elapsed, a->game().fare_elapsed);  // paused: nothing runs
+    b.key_down(q::Key::Count);  // any key resumes (pause_loop)
+    CHECK(!b.paused());
+    const int w = b.level().map.width;
+    b.player().spawn(dest % w * 512 + 256, dest / w * 512 + 256, 0);
+    for (int i = 0; i < 5 && !b.map(); ++i) b.simulate(idle, 1);
+    CHECK(b.map() != nullptr);
+    CHECK_EQ(b.game().map_dialog_state, 3);  // arrived on time
+    const int due = b.game().fare_value;
+    close_map(b);
+    CHECK_EQ(b.game().cash, static_cast<int16_t>(cash) + due);  // (fare_session's cash wrapped in the file)
+    CHECK(!b.game().passenger);
+}
+
+TEST("save session: the final mission's fares_field and a bomb job's rubble survive a load") {
+    auto data = open_data();
+    q::DriveScene a(*data, 1);
+    a.new_game(1);
+    q::GameState& g = a.game();
+    g.mission_progress = 2;  // DOWNTOWN CORE m2: the bomb for the cell (11, 38)
+    g.fares_until_mission = -1;
+    CHECK(hail(a));
+    a.map()->key_down(q::Key::Y);
+    close_map(a);
+    q::DriveInput idle;
+    a.simulate(idle, 1);
+    a.player().spawn(11 * 512 + 256, 38 * 512 + 256, 0);
+    a.simulate(idle, 2);
+    q::DriveInput e;
+    e.eject = true;
+    a.simulate(e, 1);
+    for (int i = 0; i < 400 && !a.map(); ++i) a.simulate(idle, 1);
+    close_map(a);
+    CHECK_EQ(g.rubble.size(), 1u);
+    g.fares_field = 10;  // as if the zone's password mission were running
+    const q::save::SaveImage img = q::save::capture(a.save_session(), q::save::new_game_base(), q::save::MapBase{}, kDesc);
+    CHECK_EQ(img.s16(0x937a8), 1);
+    q::DriveScene b(*data, 1);
+    q::save::MapBase mb;
+    b.load_game(img, mb);
+    CHECK_EQ(b.game().fares_field, 10);       // level_start's 60 is not applied (fix)
+    CHECK_EQ(b.game().rubble.size(), 1u);     // the count is not cleared (fix) ...
+    CHECK_EQ(b.level().map.at(11, 38).block(), 0x7f);  // ... and the rubble is back in the map
+}
+
+TEST("save session: opaque objects survive a load and a save, then leave") {
+    auto data = open_data();
+    auto a = fare_session(*data);
+    CHECK(a != nullptr);
+    q::save::SaveImage img = q::save::capture(a->save_session(), q::save::new_game_base(), q::save::MapBase{}, kDesc);
+    // A bomber (index 53) in pool slot 25 and a launcher (35) in group-2 slot 40, with odd bytes.
+    for (int slot : {25, 40}) {
+        auto rec = img.object(slot);
+        for (size_t i = 0; i < rec.size(); ++i) rec[i] = static_cast<uint8_t>(i * 7 + static_cast<size_t>(slot));
+        rec[0x6c] = rec[0x6d] = rec[0x6e] = rec[0x6f] = 0;
+        img.put32(q::save::kObjTable + 0x7c * static_cast<uint32_t>(slot), slot == 25 ? 53 : 35);
+    }
+    q::DriveScene b(*data, 1);
+    q::save::MapBase mb;
+    b.load_game(img, mb);
+    CHECK(b.objects().obj(25).think == q::Think::Opaque);
+    CHECK(b.objects().obj(40).think == q::Think::Opaque);
+    const q::save::SaveImage again = q::save::capture(b.save_session(), img, mb, kDesc);
+    for (int slot : {25, 40})
+        CHECK(std::equal(again.object(slot).begin(), again.object(slot).end(), img.object(slot).begin()));
+    b.key_down(q::Key::Count);
+    q::DriveInput idle;
+    b.simulate(idle, 1);
+    CHECK(b.objects().obj(40).think == q::Think::Free);  // outside the pool: freed on its first think
+    const q::save::SaveImage later = q::save::capture(b.save_session(), img, mb, kDesc);
+    CHECK_EQ(later.think_dword(40), 0xffffffffu);
+    // obj_kill_self only clears the think; the bytes the port does not model are zero once the slot is respawned.
+    for (int off : {0x06, 0x07, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x23, 0x45, 0x67, 0x6a, 0x6b})
+        CHECK_EQ(later.object(40)[static_cast<size_t>(off)], 0);
+}
+
+TEST("save session: QUARANTINE_SAVES: real saves load and re-save unchanged except the D rows") {
+    const char* dir = std::getenv("QUARANTINE_SAVES");
+    if (!dir) SKIP("QUARANTINE_SAVES not set");
+    auto data = open_data();
+    int n = 0;
+    for (const auto& e : std::filesystem::directory_iterator(dir)) {
+        std::ifstream f(e.path(), std::ios::binary);
+        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        auto img = q::save::parse(bytes);
+        if (!img) continue;
+        q::DriveScene s(*data, q::save::saved_zone(*img));
+        q::save::MapBase mb;
+        q::save::Session ss = s.save_session();
+        q::save::apply(*img, ss, mb);
+        s.objects().load_reset();
+        std::string desc = img->description().substr(0, 17);
+        const q::save::SaveImage again = q::save::capture(s.save_session(), *img, mb, desc);
+        // The D rows (§1): view_cam_pos, analog, drift, the MISSIL copies, the pool table, on_lift.
+        auto derived = [](size_t i) {
+            return (i >= 145 && i < 157) || (i >= 169 && i < 173) || (i >= 183 && i < 187) || (i >= 213 && i < 221) ||
+                   (i >= 6511 && i < 6551) || (i >= 6723 && i < 6725);
+        };
+        for (size_t i = 0; i < q::save::kImageSize; ++i)
+            if (!derived(i) && again.bytes[i] != img->bytes[i]) {
+                std::ostringstream os;
+                os << e.path() << ": byte " << i << " " << +img->bytes[i] << " -> " << +again.bytes[i];
+                throw qtest::Failure{os.str()};
+            }
+        ++n;
+    }
+    if (n == 0) SKIP("no valid saves in QUARANTINE_SAVES");
 }

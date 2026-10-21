@@ -35,6 +35,7 @@
 #include "game/game_state.h"
 #include "game/objects.h"
 #include "game/player.h"
+#include "game/save_game.h"
 #include "game/ui_text.h"
 #include "viewer/bay_scene.h"
 #include "viewer/exit_terminal.h"
@@ -119,6 +120,16 @@ public:
     int games_over() const { return games_over_; }
     // What driving into an exit-bay door does (tests).
     void open_exit_terminal();
+
+    // --- saving and loading (game/save_game.h, notes/save_format_spec.md) ---
+    // Everything a save touches. Save only between frames (the menu does).
+    save::Session save_session() { return {game_, *player_, *objects_, *level_}; }
+    // load_game 0x47a4c and the level start that follows (§3.2-§3.4, §4.5):
+    // reset_level_state and reset_player_inventory, the saved zone's level,
+    // the save's state, then level_start's load-time resets. The game starts
+    // paused in player_state 2, with no welcome overlay (frontend_spec §4.5).
+    // `img` must be valid (save::parse). Learns the map base into `b`.
+    void load_game(const save::SaveImage& img, save::MapBase& b);
 
 private:
     // One original frame: spawn_dispatch, the player (slot 0), the street pool, decay.

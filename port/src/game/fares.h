@@ -70,6 +70,15 @@ public:
     void level_start();
     // reset_level_state 0x326a8's fare and mission part (a new zone).
     void reset_level_state();
+    // level_start after a load (save_format_spec §3.4, §4.5): the fare-scan
+    // cursor and the zone's fare rate restart and the passenger sprites are
+    // reloaded, but unlike level_start the saved fares_field is kept and the
+    // rubble list is put back into the map (two original bugs fixed, neither
+    // changes what a save contains).
+    void load_start();
+    // Writes rubble rectangle r into the map (random_explosions_think's map
+    // writes; rubble_list_reapply 0x4672c).
+    void apply_rubble(const RubbleRect& r);
 
     // --- the driving frame ---
     // player_think's first step: mission_setup_dispatch 0x45b9c (state < 0) or

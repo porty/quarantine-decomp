@@ -104,6 +104,34 @@ void FareSystem::level_start() {
     if (game_.passenger) porthole_ = PortholeEvent::Draw;
 }
 
+void FareSystem::load_start() {
+    game_.scan_idx = 0;
+    game_.scan_x = game_.scan_y = 0;
+    const int z = std::clamp(game_.zone, 0, 4);
+    game_.fare_rate = economy_rate_[static_cast<size_t>(z)];
+    game_.fare_time_pct = economy_pct_[static_cast<size_t>(z)];
+    for (const RubbleRect& r : game_.rubble) apply_rubble(r);  // (the original loses them: BUG fixed)
+    game_.rubble_pending = false;
+    map_mode_ = 0;
+    boarding_ = false;
+    hud_target_ = HudTarget{};
+    load_passenger_sprites();
+    porthole_ = game_.passenger ? PortholeEvent::Draw : PortholeEvent::Clear;
+}
+
+// The original's rubble_list_reapply writes block 0x7f in every zone; the
+// port uses what random_explosions_think writes (0x7e in zone 4).
+void FareSystem::apply_rubble(const RubbleRect& r) {
+    if (!level_) return;
+    const uint16_t block = game_.zone == 4 ? 0x7e : 0x7f;
+    for (int y = 0; y <= r.h; ++y)
+        for (int x = 0; x <= r.w; ++x) {
+            const int cx = r.x1 + x, cy = r.y1 + y;
+            if (cx >= 0 && cy >= 0 && cx < level_->map.width && cy < level_->map.height)
+                level_->map.cells[static_cast<size_t>(cy * level_->map.width + cx)].raw = block;
+        }
+}
+
 void FareSystem::set_economy(const Economy& e) {
     economy_rate_ = e.fare_rate;
     economy_pct_ = e.fare_time_pct;
@@ -233,16 +261,7 @@ void FareSystem::per_second_update() {
 // (hud_draw_target_compass 0x2e4e0); the rubble of a finished bomb job.
 void FareSystem::hud_frame(const CabState& cab, bool anim_paused) {
     GameState& g = game_;
-    if (g.rubble_pending && level_ && !g.rubble.empty()) {  // random_explosions_think's map writes
-        const RubbleRect& r = g.rubble.back();
-        const uint16_t block = g.zone == 4 ? 0x7e : 0x7f;
-        for (int y = 0; y <= r.h; ++y)
-            for (int x = 0; x <= r.w; ++x) {
-                const int cx = r.x1 + x, cy = r.y1 + y;
-                if (cx >= 0 && cy >= 0 && cx < level_->map.width && cy < level_->map.height)
-                    level_->map.cells[static_cast<size_t>(cy * level_->map.width + cx)].raw = block;
-            }
-    }
+    if (g.rubble_pending && !g.rubble.empty()) apply_rubble(g.rubble.back());  // random_explosions_think's map writes
     g.rubble_pending = false;
     if (cab.look == 0) ticker_cells_ = g.ticker.frame(anim_paused);  // mode 2 only
     else ticker_cells_.clear();

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "assets/lzss.h"
 #include "audio/sound_bank.h"
 #include "frontend/sequence.h"
 
@@ -116,6 +117,59 @@ void DriveScene::enter_zone(int zone) {
     paused_ = false;
     request_ = DriveRequest::None;
     holes_ = holes_div_ = death_count_ = state4_count_ = 0;
+}
+
+void DriveScene::load_game(const save::SaveImage& img, save::MapBase& b) {
+    // reset_level_state / reset_player_inventory: what the save does not hold
+    // is at its new-game value (crand keeps running, §3.5).
+    const CRand rnd = game_.crand;
+    game_ = GameState{};
+    game_.crand = rnd;
+    game_.ticker.text = ui_.ticker;
+    game_.cash = economy_.start_cash;
+    fares_->reset_level_state();
+    inventory_.reset();
+    if (objects_) objects_->weapons().inv = inventory_;
+    map_.reset();
+    terminal_.reset();
+    bay_.reset();
+    door_.reset();
+    if (player_) player_->set_stock(new_game_stock());
+    // level_load of the saved zone, then the save's blocks.
+    game_.zone = save::saved_zone(img);
+    load_level(game_.zone);
+    save::Session s = save_session();
+    save::apply(img, s, b);
+    inventory_ = objects_->weapons().inv;
+    // level_start with load_start_paused: no obj_clear_all, no core spawn, the
+    // cab where it was; player_physics_init; the fare-scan cursor, the zone's
+    // fare rate; the passenger's sprites and portrait (§3.4).
+    objects_->load_reset();
+    player_->physics_init();
+    fares_->load_start();
+    fares_->take_porthole_event();
+    if (!game_.passenger) {
+        cockpit_->clear_porthole();
+    } else if (fares_->porthole_shows_object()) {
+        apply_porthole();
+    } else {
+        Palette porthole;  // the screen palette is KEMOMAP1.ZZZ's at a level start
+        if (data_.exists("kemomap1.zzz")) porthole = decode_zzz(data_.read("kemomap1.zzz")).palette;
+        cockpit_->draw_porthole_portrait(build_porthole_portrait(*boda_, game_.look, porthole));
+    }
+    game_.game_seconds = 0;  // reset_level_state
+    frames_ = 0;
+    accumulator_ = 0;
+    lift_frames_ = 0;
+    look_ = 0;
+    nitro_latch_ = jump_latch_ = eject_latch_ = map_latch_ = target_latch_ = false;
+    ctrl_latch_ = ctrl_pressed_ = ctrl_prev_ = alt_latch_ = alt_pressed_ = alt_prev_ = false;
+    overlay_ = 0;
+    player_state_ = 2;  // load_start_paused: pause_flag = 1, player_state = 2
+    paused_ = true;
+    request_ = DriveRequest::None;
+    holes_ = holes_div_ = death_count_ = state4_count_ = 0;
+    status_.clear();
 }
 
 void DriveScene::enter_scity() {
