@@ -82,6 +82,7 @@ enum ArtSet : uint8_t {
     ArtCityobj,   // cityobj.spr -> 0x933d8
     ArtCitygun,   // citygun.spr -> 0x933dc
     ArtMflash,    // mflash.spr -> 0x8f5e0
+    ArtSpike,     // spike.spr -> 0x8f5e4 (the spike strips' 5 phases)
     ArtSetCount
 };
 

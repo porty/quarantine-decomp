@@ -57,20 +57,6 @@ constexpr int kMinewalkOff[36][2] = {
 // tracer_draw's frames 0x8c520 by view.
 constexpr int kTracerFrame[9] = {0, 1, 2, 3, 3, 3, 2, 1, 0};
 
-// The 16-view index of an object with heading h seen from the cab
-// (tracer_draw 0x4dfe4, walking_mine_draw 0x23138): view 0..8 and mirror.
-void view16(const CabState& cab, const GameObject& o, int h, int& v, bool& mirror) {
-    int a = atan2_deg(s16(cab.x - o.x), s16(cab.y - o.y)) + h + 101;
-    if (a > 359) a -= 360;
-    if (a > 359) a -= 360;
-    v = ((2 * a) / 45 + 8) & 15;
-    mirror = false;
-    if (v > 8) {
-        v = 16 - v;
-        mirror = true;
-    }
-}
-
 }  // namespace
 
 struct EnemyWeaponCode {
@@ -139,7 +125,7 @@ struct EnemyWeaponCode {
             return;
         }
         if (o.z < 0) o.z += 4;
-        if (f34(o) && f4c(o) < 32) f4c(o) += 4;  // (+0x34 is never set: dead)
+        if (f34(o) && f4c(o) < 32) f4c(o) += 4;  // only the map launchers set +0x34 (street_objects.cpp)
         if (f2a(o)) {
             --f2a(o);  // the grace keeps it off its shooter
         } else if (s.projectile_move_and_hit(slot, 2)) {  // quirk: damage from the PLAYER's slot-1 record

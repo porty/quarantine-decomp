@@ -133,6 +133,7 @@ void Player::apply(const PlayerOp& op) {
 void Player::step(const DriveInput& in, WeaponKeys& keys, const std::vector<ObjectHit>& object_hits,
                   ObjectSystem* objects) {
     if (objects) objects->weapon_cooldown_tick();  // 0x31237
+    if (objects) objects->spike_phase_tick();      // 0x312e3
     if (nitro_timer_) --nitro_timer_;
     jump_counter_ = jump_counter_ == 0 ? fps_mul(1) : jump_counter_ - 1;  // divider 0x93934
 
@@ -572,7 +573,8 @@ void Player::take_damage(int d) {
 }
 
 // player_collide_objects 0x26c48 (driving_spec §4.5): the first street-pool
-// object whose box overlaps the cab's 64x64x20 box reacts, by class.
+// object whose box overlaps the cab's 64x64x20 box and whose class has a
+// handler (0, 3..8, 10) reacts; the others are passed over.
 void Player::collide_objects(ObjectSystem& objects) {
     for (int i = 0; i < ObjectSystem::kPoolSize; ++i) {
         const int s = ObjectSystem::kPoolFirst + i;
@@ -582,12 +584,38 @@ void Player::collide_objects(ObjectSystem& objects) {
         switch (o.cls) {
             case 3: hit_vehicle(objects, s); break;
             case 4: hit_ped(objects, s); break;
+            case 0: hit_pushable(objects, s); break;  // player_hit_pushable 0x4dcc4
             case 7: objects.player_hit_toilet(s, cab_state()); break;  // 0x4e618
-            // TODO(street objects): classes 0, 5, 6, 8, 10 (table 0x26c1c).
-            default: break;
+            case 5: case 6: case 8: case 10: {  // 0x4c65c, 0x4c800, 0x4e67c, 0x4cbf0
+                const StreetHit r = objects.player_hit_street_object(s, cab_state());
+                if (r.damage) take_damage(r.damage);
+                if (r.bump) bump_start(0);
+                if (r.jump) jump_start(r.jump);
+                break;
+            }
+            default: continue;  // classes 1, 2, 9, 99 and -1: the table goes on to the next slot (0x26d23)
         }
         return;
     }
+}
+
+// player_hit_pushable 0x4dcc4 (class 0, the burning drum): a still drum is
+// sent rolling along the cab's heading and the cab loses half its speed; a
+// rolling one bursts against the cab.
+void Player::hit_pushable(ObjectSystem& objects, int slot) {
+    GameObject& o = objects.obj(slot);
+    if (o.speed != 0) {  // +0x4c
+        o.hp = 0;
+        take_damage(12);
+        bump_update();  // player_bump_update(1): the argument is ignored
+        return;
+    }
+    if (side_of_cab(o) == 1) sounds_.push_back(0x10);  // only when it is ahead
+    o.lane_dir = heading_;              // +0x4a = word 0x8ec90 (a16)
+    o.speed = s16((speed_ >> 2) + 16);  // +0x4c
+    speed_ = s16(speed_ - (speed_ >> 1));  // (the analog throttle, 0 here, is cleared too)
+    vx8_ = vy8_ = 0;
+    speed_fx_ = speed_ << 8;  // from the halved speed (the disassembly re-reads the word)
 }
 
 // enemy_side_of_player 0x15070: 1 ahead (within 45 degrees), 2 left, 0 behind, 3 right.

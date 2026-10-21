@@ -9,6 +9,7 @@
 #include <cstdint>
 
 #include "game/objects.h"
+#include "world/fixed.h"
 
 namespace q::wpn {
 
@@ -74,6 +75,21 @@ inline int ai_turn_step(int head, int tgt, int turn, int s) {
         else if (n > 359) n -= 360;
     }
     return n;
+}
+
+// The 16-view index of an object with heading h seen from the cab
+// (tracer_draw 0x4dfe4, walking_mine_draw 0x23138, missile_draw_rotated
+// 0x28bf0): view 0..8 and mirror.
+inline void view16(const CabState& cab, const GameObject& o, int h, int& v, bool& mirror) {
+    int a = atan2_deg(s16(cab.x - o.x), s16(cab.y - o.y)) + h + 101;
+    if (a > 359) a -= 360;
+    if (a > 359) a -= 360;
+    v = ((2 * a) / 45 + 8) & 15;
+    mirror = false;
+    if (v > 8) {
+        v = 16 - v;
+        mirror = true;
+    }
 }
 
 // The explosion part tables 0x89ee4 (BLAMMOG 12..23) and 0x89f74 (0..11):

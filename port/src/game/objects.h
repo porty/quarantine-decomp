@@ -21,10 +21,11 @@
 // (peds.cpp), the mission spawners, the thrown package and the bomb's
 // explosions are in mission_actors.cpp (notes/fares_missions_spec.md §3).
 //
-// Not ported yet (each place carries a TODO): street hazards (their map tags
-// hold a pool slot through TagStub so that slot pressure on traffic stays
-// like the original), the trigger-zone guns and launchers, the periodic
-// flyer and the flying AI of PCITY/JCITY.
+// The street objects of the map tags 1..30 and 50..55 (the hazards, the
+// missile launchers and the drones, actors_spec §6) are in street_objects.cpp.
+//
+// Not ported yet (each place carries a TODO): the periodic flyer and the
+// flying AI of PCITY/JCITY.
 
 #include <array>
 #include <cstdint>
@@ -62,7 +63,6 @@ enum class Think : uint8_t {
     StreetIdle,  // street_slot_idle 0x4c640: clears +0x48 every frame; the slot is free once it ran
     TagInit,     // a map-tag init function (0x85d64[tag].fn); replaces itself
     Vehicle,     // enemy_vehicle_think 0x17aa0
-    TagStub,     // PLACEHOLDER for map-tag objects that are not ported yet
     Ped,         // ped_think 0x1b3ec
     PedStander,  // 0x1e430: ambient (and tag 43) init of a type-4 stander, then Ped
     PedPavement, // 0x1e1a8: ambient init of a type-7 pavement walker, then Ped
@@ -130,17 +130,26 @@ enum class Think : uint8_t {
     ToiletSpawner,     // toilet_mission_spawner_think 0x4f524 (group 2)
     ToiletInit,        // 0x4e574: the PCITY toilet's init (street pool)
     Toilet,            // 0x4e430
+    // Street objects (street_objects.cpp, actors_spec §6.3)
+    Disc,              // cityobj_think_a 0x4c6c8: spiked disc, class 5
+    HangBomb,          // 0x4c8e0: bomb hanging on a chain, class 6
+    Balloon,           // 0x4cabc: balloon carrying a bomb, class 10
+    Barrel,            // 0x4ccd4: burning drum, pushable, class 0
+    Spikes,            // 0x4e6d4: spike strip, class 8
+    Launcher,          // 0x4dd90: map tags 51/55, invisible missile launcher
+    Drone,             // 0x4ecdc: map tags 50/53, flying drone (EMISSILE)
+    DroneBomb,         // 0x4f07c: the drone's falling bomb (group 2, class 99)
     // A think from a loaded save that the port does not run (save_format_spec
     // §4.4): GameObject::orig_think holds its index in the original's think
     // table. In a street-pool slot it holds the slot until the cab is 5 cells
-    // away (like TagStub); elsewhere it is freed on its first think. Not drawn.
+    // away; elsewhere it is freed on its first think. Not drawn.
     Opaque,
 };
 
 // One 0x7c-byte record (§1.3, §3.11, §4.11, §7).
 struct GameObject {
     Think think = Think::Free;  // +0x00
-    int tag = 0;                // map tag of TagInit / TagStub (port bookkeeping)
+    int tag = 0;                // map tag of TagInit (port bookkeeping)
     int z = 0;                  // +0x04 down-positive; the sprite centre
     int x = 0, y = 0;           // +0x08 / +0x0c
     int vx = 0, vy = 0;         // +0x10 / +0x12 per-frame velocity (heading*speed + knock)
@@ -236,6 +245,14 @@ struct PedHitResult {
     int splats = 0;          // windscreen_splat_spawn(1, -1, 0) calls
 };
 
+// What a street object's cab-contact handler asks of the cab (classes 5, 6,
+// 8 and 10 of player_collide_objects 0x26c48, table 0x26c1c).
+struct StreetHit {
+    int damage = 0;     // player_take_damage
+    bool bump = false;  // player_bump_start(0)
+    int jump = 0;       // player_jump_start(n) when n != 0
+};
+
 class ObjectSystem {
 public:
     static constexpr int kSlots = 50;
@@ -279,6 +296,14 @@ public:
 
     // player_hit_ped 0x1dcd4 (class 4 in player_collide_objects).
     PedHitResult player_hit_ped(int slot, const CabState& cab);
+    // The street objects' cab handlers (street_objects.cpp): cityobj_hit
+    // 0x4c65c (class 5), cityobj_knocked 0x4c800 (6), 0x4e67c (8), 0x4cbf0 (10).
+    // Class 0 (player_hit_pushable 0x4dcc4) is Player::hit_pushable.
+    StreetHit player_hit_street_object(int slot, const CabState& cab);
+    // The spike strips' two global phases (words 0x930c0 / 0x930c2), stepped
+    // by player_think 0x312e3 every frame from clock_seconds bit 1.
+    void spike_phase_tick();
+    int spike_phase(int i) const { return spike_phase_[static_cast<size_t>(i & 1)]; }
 
     // The campaign state the fare ped and the mission actors use. Without an
     // attached one the system uses its own (fares on, nobody aboard).
@@ -417,7 +442,29 @@ private:
     void pick_probe_cell(const CabState& cab);
     void map_tag_spawn();
     void run_tag_init(int slot);
-    void tag_stub_think(int slot, const CabState& cab);
+    void tag_stub_think(int slot, const CabState& cab);  // a loaded Opaque street record
+
+    // --- street objects (street_objects.cpp, actors_spec §6) ---
+    bool run_street_tag_init(int slot);          // the inits of tags 1..30, 50, 51, 53, 55
+    void run_street_object(int slot, const CabState& cab);
+    void place_in_lane(int slot, int v);         // obj_place_in_lane 0x25700
+    void place_offset3(GameObject& o, int v);    // obj_place_offset3 0x257cc
+    void disc_setup(int slot);                   // cityobj_setup_a 0x4c784
+    void hangbomb_setup(int slot);               // 0x4ca38
+    void balloon_setup(int slot);                // 0x4cb7c
+    void barrel_setup(int slot);                 // 0x4cf18
+    void spikes_setup(int slot);                 // 0x4e7f4
+    void extra_spawn(int parent, Think kind, int lane, int phase);  // 0x4eaa4 / 0x4eb1c / 0x4eb8c / 0x4ebfc / 0x4ec6c
+    void disc_think(int slot, const CabState& cab);
+    void hangbomb_think(int slot, const CabState& cab);
+    void balloon_think(int slot, const CabState& cab);
+    void barrel_think(int slot, const CabState& cab);
+    void spikes_think(int slot, const CabState& cab);
+    void launcher_think(int slot, const CabState& cab);
+    void drone_think(int slot, const CabState& cab);
+    void drone_bomb_think(int slot, const CabState& cab);
+    void drone_drop_bomb(int drone);             // 0x4ef90
+    void emissile_draw(const GameObject& o, const CabState& cab);  // missile_draw_rotated(1) 0x28bf0
     void spawn_ambient_enemy(const CabState& cab);
     int spawn_pick_dir(const CabState& cab);
     int road_walk_cells(int dir, int steps, const CabState& cab);
@@ -606,6 +653,7 @@ private:
     int group_ = 0;           // word 0x9382c
     int group_rr_ = 0;        // word 0x842ac (persists across levels in the original)
     int periodic_timer_ = 0;  // word 0x85d60
+    std::array<int, 2> spike_phase_{};  // words 0x930c0 (A) / 0x930c2 (B), 0..4
 
     // Shared AI globals
     int overtake_latch_ = 0;  // word 0x84288: set by look_ahead_vehicles, never cleared

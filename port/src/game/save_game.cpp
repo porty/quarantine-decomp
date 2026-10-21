@@ -73,6 +73,14 @@ int fixed_index(Think t) {
         case Think::Toilet: return 40;
         case Think::ToiletInit: return 41;
         case Think::MissileGun: return 56;
+        case Think::Disc: return 22;
+        case Think::HangBomb: return 24;
+        case Think::Balloon: return 26;
+        case Think::Barrel: return 28;
+        case Think::Launcher: return 35;
+        case Think::Spikes: return 42;
+        case Think::Drone: return 53;
+        case Think::DroneBomb: return 55;
         case Think::TossedPackage: return 58;
         case Think::Fireball: return 62;
         case Think::PlasmaShell: return 64;
@@ -369,8 +377,7 @@ int think_index(const GameObject& o, int slot) {
             if (o.orig_think >= 0) return o.orig_think;  // as loaded (106/109 before their first frame)
             return system_index(slot);
         }
-        case Think::TagInit:
-        case Think::TagStub: {
+        case Think::TagInit: {
             const int i = tag_think_index(o.tag);
             return i >= 0 ? i : (in_pool(slot) ? 21 : -1);
         }
@@ -414,7 +421,7 @@ bool think_from_index(int index, int slot, int cell_tag, GameObject& o) {
         for (int t = 1; t < 64 && tag == 0; ++t)
             if (tag_think_index(t) == index) tag = t;
         if (tag == 0) return false;
-        o.think = Think::TagInit;  // run_tag_init decides: ported init, or TagStub
+        o.think = Think::TagInit;  // the init runs again on the next frame
         o.tag = tag;
         return true;
     };
@@ -430,7 +437,7 @@ bool think_from_index(int index, int slot, int cell_tag, GameObject& o) {
     }
     for (int t = 0; t <= static_cast<int>(Think::Opaque); ++t) {
         const Think th = static_cast<Think>(t);
-        if (th == Think::Free || th == Think::System || th == Think::TagInit || th == Think::TagStub ||
+        if (th == Think::Free || th == Think::System || th == Think::TagInit ||
             th == Think::MobSpawner || th == Think::Opaque)
             continue;
         if (fixed_index(th) == index) {

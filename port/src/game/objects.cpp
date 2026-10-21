@@ -29,9 +29,13 @@ constexpr int kStep[4][2] = {{0, 512}, {512, 0}, {0, -512}, {-512, 0}};
 constexpr int kLaneTab[3] = {0x100, 0x170, 0x90};
 
 // Map-tag spawn table 0x85d64 (fn, variant), reduced to what the port runs.
-enum class TagKind : uint8_t { None, Wreck, ParkedArmed, Parked, Blimp, HoverFlyer, Toilet, Ped, Molotov, Unported };
+enum class TagKind : uint8_t { None, Wreck, ParkedArmed, Parked, Blimp, HoverFlyer, Toilet, Ped, Molotov, Street };
 struct TagEntry { TagKind kind; int variant; };
 TagEntry tag_entry(int tag) {
+    // The variant words (+4 of each 12-byte record).
+    static constexpr int kVar[64] = {0, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, -1, -2, -3, 0, 0, 0, 1,
+                                     0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+                                     0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     switch (tag) {
         case 33: return {TagKind::Wreck, 0};        // 0x1788c
         case 34: return {TagKind::ParkedArmed, 0};  // 0x177ac
@@ -45,15 +49,12 @@ TagEntry tag_entry(int tag) {
         case 32: case 45: return {TagKind::Ped, 1};
         case 36: case 37: case 40: case 41: case 43: case 44: case 60: case 61: case 62: case 63:
             return {TagKind::Ped, 0};
-        case 46: case 47: case 49: case 52: case 56: case 57: case 58: case 59: return {TagKind::None, 0};
+        // The drones and launchers (street_objects.cpp)
+        case 50: case 51: case 53: case 55: return {TagKind::Street, kVar[tag]};
         default:
-            if (tag >= 1 && tag <= 63) {
-                // Variants of the street objects (only meaningful once they are ported).
-                static constexpr int kVar[64] = {0, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, -1, -2, -3, 0, 0, 0, 1,
-                                                 0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
-                                                 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-                return {TagKind::Unported, kVar[tag]};
-            }
+            // Tags 1..30: the street hazards (street_objects.cpp). 46, 47, 49,
+            // 52 and 56..59 have no function (56..59 are gate keys, maps.md).
+            if (tag >= 1 && tag <= 30) return {TagKind::Street, kVar[tag]};
             return {TagKind::None, 0};
     }
 }
@@ -243,7 +244,6 @@ void ObjectSystem::run_slot(int s, const CabState& cab) {
         case Think::StreetIdle: obj(s).state = 0; break;  // street_slot_idle 0x4c640
         case Think::TagInit: run_tag_init(s); break;
         case Think::Vehicle: vehicle_think(s, cab); break;
-        case Think::TagStub: tag_stub_think(s, cab); break;
         case Think::Ped: ped_think(s, cab); break;
         case Think::PedStander: ped_spawn_stander(s); break;
         case Think::PedPavement: ped_spawn_pavement_walker(s); break;
@@ -263,6 +263,10 @@ void ObjectSystem::run_slot(int s, const CabState& cab) {
         case Think::WalkingMine: case Think::PlasmaShell: case Think::ThrownObject: case Think::CityTurret:
         case Think::CitygunBullet: case Think::MissileGun: case Think::MolotovThrower:
             run_enemy_weapon(s, cab);
+            break;
+        case Think::Disc: case Think::HangBomb: case Think::Balloon: case Think::Barrel: case Think::Spikes:
+        case Think::Launcher: case Think::Drone: case Think::DroneBomb:
+            run_street_object(s, cab);
             break;
         case Think::TossedPackage: case Think::RandomExplosions: case Think::MobSpawner: case Think::ToiletSpawner:
         case Think::ToiletInit: case Think::Toilet:
@@ -501,16 +505,15 @@ void ObjectSystem::run_tag_init(int slot) {
             o.think = Think::ToiletInit;
             toilet_think(slot, *spawn_cab_);
             break;
-        default:
-            // TODO(peds, street objects, turrets, generators): their init and think.
-            // Until then the object holds its pool slot like the original would
-            // and leaves at the usual 5-cell range (ped_should_despawn 0x1c9dc /
-            // obj_far_from_player 0x2569c). Class -1 and radius 0: no contact.
-            o.think = Think::TagStub;
+        case TagKind::Street:  // the hazards, launchers and drones (street_objects.cpp)
+            run_street_tag_init(slot);
             break;
+        default: release(slot); break;  // (no init function: the spawner never gets here)
     }
 }
 
+// A loaded record whose think the port does not run, in a street slot: it
+// holds the slot until the cab is out of range (obj_far_from_player 0x2569c).
 void ObjectSystem::tag_stub_think(int slot, const CabState& cab) {
     if (far_from_cab(obj(slot), cab, 5)) release(slot);
 }

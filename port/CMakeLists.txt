@@ -48,6 +48,7 @@ add_library(quar_engine STATIC
   src/game/cockpit.cpp
   src/game/effects.cpp
   src/game/enemy_weapons.cpp
+  src/game/street_objects.cpp
   src/game/fares.cpp
   src/game/game_state.cpp
   src/game/mission_actors.cpp
@@ -133,6 +134,7 @@ if(QUAR_BUILD_TESTS AND NOT EMSCRIPTEN)
     tests/test_frontend.cpp
     tests/test_bays.cpp
     tests/test_save_game.cpp
+    tests/test_street_objects.cpp
   )
   target_link_libraries(quar_tests PRIVATE quar_engine)
   target_compile_options(quar_tests PRIVATE ${QUAR_WARNINGS})

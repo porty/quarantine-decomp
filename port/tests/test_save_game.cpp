@@ -175,16 +175,15 @@ TEST("save: think mapping: every port think round-trips, every index maps, 125+ 
         const int i = q::save::think_index(g, 15);
         CHECK(i >= 0 && i < q::save::kThinkCount);
         q::GameObject back;
-        CHECK(q::save::think_from_index(i, 15, g.think == Think::TagInit || g.think == Think::TagStub ? 40 : 0, back));
-        if (g.think == Think::TagStub) CHECK(back.think == Think::TagInit);  // the init runs again
-        else CHECK(back.think == g.think);
+        CHECK(q::save::think_from_index(i, 15, g.think == Think::TagInit ? 40 : 0, back));
+        CHECK(back.think == g.think);
     }
     // Tags: each map tag's init, read back with the cell's tag.
     for (int tag = 1; tag < 64; ++tag) {
         const int i = q::save::tag_think_index(tag);
         if (i < 0) continue;
         q::GameObject g;
-        g.think = Think::TagStub;
+        g.think = Think::TagInit;
         g.tag = tag;
         CHECK_EQ(q::save::think_index(g, 20), i);
         q::GameObject back;
@@ -200,10 +199,18 @@ TEST("save: think mapping: every port think round-trips, every index maps, 125+ 
     CHECK(o.think == Think::TagInit);
     CHECK_EQ(o.tag, 45);
     // An index the port does not run stays opaque.
-    CHECK(q::save::think_from_index(53, 20, 0, o));  // bomber_think
+    CHECK(q::save::think_from_index(37, 20, 0, o));  // the unused tracer wall gun 0x4e0c8
     CHECK(o.think == Think::Opaque);
-    CHECK_EQ(o.orig_think, 53);
-    CHECK_EQ(q::save::think_index(o, 20), 53);
+    CHECK_EQ(o.orig_think, 37);
+    CHECK_EQ(q::save::think_index(o, 20), 37);
+    // The street objects run (actors_spec §6.3).
+    const std::pair<int, Think> street[] = {{22, Think::Disc},     {24, Think::HangBomb}, {26, Think::Balloon},
+                                            {28, Think::Barrel},   {35, Think::Launcher}, {42, Think::Spikes},
+                                            {53, Think::Drone},    {55, Think::DroneBomb}};
+    for (const auto& [i, th] : street) {
+        CHECK(q::save::think_from_index(i, 20, 0, o));
+        CHECK(o.think == th);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -296,10 +303,8 @@ std::string compare_sessions(q::DriveScene& a, q::DriveScene& b, bool cells) {
         const q::GameObject& u = b.objects().obj(slot);
         const std::string at = "slot " + std::to_string(slot) + " ";
         auto oe = [&](const char* f, int x, int y) { eq((at + f).c_str(), x, y); };
-        // The think: TagStub comes back as its init (it runs again), free pool
-        // slots as the idle think.
+        // The think: free pool slots come back as the idle think.
         q::Think t = o.think;
-        if (t == q::Think::TagStub) t = q::Think::TagInit;
         if (t == q::Think::Free && slot >= 10 && slot < 30) t = q::Think::StreetIdle;
         oe("think", static_cast<int>(t), static_cast<int>(u.think));
         if (t == q::Think::TagInit || t == q::Think::MobSpawner) oe("tag", o.tag, u.tag);
@@ -537,12 +542,13 @@ TEST("save session: opaque objects survive a load and a save, then leave") {
     auto a = fare_session(*data);
     CHECK(a != nullptr);
     q::save::SaveImage img = q::save::capture(a->save_session(), q::save::new_game_base(), q::save::MapBase{}, kDesc);
-    // A bomber (index 53) in pool slot 25 and a launcher (35) in group-2 slot 40, with odd bytes.
+    // The unused tracer wall gun (index 37) in pool slot 25 and its unreferenced
+    // setup (38) in group-2 slot 40, with odd bytes.
     for (int slot : {25, 40}) {
         auto rec = img.object(slot);
         for (size_t i = 0; i < rec.size(); ++i) rec[i] = static_cast<uint8_t>(i * 7 + static_cast<size_t>(slot));
         rec[0x6c] = rec[0x6d] = rec[0x6e] = rec[0x6f] = 0;
-        img.put32(q::save::kObjTable + 0x7c * static_cast<uint32_t>(slot), slot == 25 ? 53 : 35);
+        img.put32(q::save::kObjTable + 0x7c * static_cast<uint32_t>(slot), slot == 25 ? 37 : 38);
     }
     q::DriveScene b(*data, 1);
     q::save::MapBase mb;
@@ -561,6 +567,84 @@ TEST("save session: opaque objects survive a load and a save, then leave") {
     // obj_kill_self only clears the think; the bytes the port does not model are zero once the slot is respawned.
     for (int off : {0x06, 0x07, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x23, 0x45, 0x67, 0x6a, 0x6b})
         CHECK_EQ(later.object(40)[static_cast<size_t>(off)], 0);
+}
+
+TEST("save session: the street objects round-trip with their fields at the original's offsets") {
+    auto data = open_data();
+    q::DriveScene a(*data, 1);
+    q::DriveInput idle;
+    a.simulate(idle, 3);
+    const auto cab = a.player().cab_state();
+    // One record of each street kind (actors_spec §6.3, save_format_spec §2.3).
+    struct Rec { int slot; q::Think think; int index, cls, state, hp, z, radius, hh, size; };
+    const Rec recs[] = {
+        {20, q::Think::Disc, 22, 5, 1, 1, 14, 10, 10, 256},       {21, q::Think::HangBomb, 24, 6, 3, 0, 4, 0, 20, 512},
+        {22, q::Think::Balloon, 26, 10, 1, 1, -12, 10, 20, 256},  {23, q::Think::Barrel, 28, 0, 2, 2, 10, 10, 10, 256},
+        {24, q::Think::Spikes, 42, 8, 1, 1000, 16, 10, 10, 256},  {25, q::Think::Launcher, 35, -1, 1, 0, -80, 0, 0, 0},
+        {26, q::Think::Drone, 53, -1, 1, 0, -91, 16, 0, 1024},    {40, q::Think::DroneBomb, 55, 99, 1, 0, -60, 10, 10, 0x138},
+    };
+    for (const Rec& r : recs) {
+        q::GameObject& o = a.objects().obj(r.slot);
+        o = q::GameObject{};
+        o.think = r.think;
+        o.cls = r.cls;
+        o.state = r.state;
+        o.hp = r.hp;
+        o.z = r.z;
+        o.radius = r.radius;
+        o.half_height = r.hh;
+        o.size = r.size;
+        o.x = cab.x + 300 + 40 * r.slot;
+        o.y = cab.y + 200;
+        o.frame = r.slot & 7;
+        o.variant = r.slot - 17;          // +0x34: spike cooldown, launcher timer, drone age, bomb vz
+        o.turret_target = r.slot & 1;     // +0x36: spike phase, drone drop cooldown
+        o.fall = 3;                       // +0x3a: launcher pattern index
+        o.lane_dir = 0x5a0 + r.slot;      // +0x4a: a16 (drum, bombs) or degrees
+        o.speed = 7 + r.slot;             // +0x4c
+        o.heading = 33;                   // +0x52
+        o.cooldown = r.think == q::Think::Drone ? 1 : 0;  // +0x32: the drone's drop kind
+        o.vx = -3;
+        o.vy = 5;
+    }
+    a.objects().obj(20).tag_cell = (cab.y >> 9) * a.level().map.width + (cab.x >> 9) + 2;
+    const q::save::MapBase learned{kTestBase, true};
+    const q::save::SaveImage img = q::save::capture(a.save_session(), q::save::new_game_base(), learned, kDesc);
+    for (const Rec& r : recs) {
+        CHECK_EQ(img.think_dword(r.slot), static_cast<uint32_t>(r.index));
+        const auto rec = img.object(r.slot);
+        auto w16 = [&](int off) { return static_cast<int16_t>(rec[static_cast<size_t>(off)] | (rec[static_cast<size_t>(off) + 1] << 8)); };
+        CHECK_EQ(w16(0x24), r.cls);
+        CHECK_EQ(w16(0x48), r.state);
+        CHECK_EQ(w16(0x46), r.hp);
+        CHECK_EQ(w16(0x04), r.z);
+        CHECK_EQ(w16(0x3e), r.radius);
+        CHECK_EQ(w16(0x42), r.hh);
+        CHECK_EQ(w16(0x16), r.size);
+        CHECK_EQ(w16(0x34), r.slot - 17);
+        CHECK_EQ(w16(0x36), r.slot & 1);
+        CHECK_EQ(w16(0x3a), 3);
+        CHECK_EQ(w16(0x4a), 0x5a0 + r.slot);
+        CHECK_EQ(w16(0x4c), 7 + r.slot);
+        CHECK_EQ(w16(0x52), 33);
+        CHECK_EQ(static_cast<int>(rec[0x20]), r.slot & 7);
+    }
+    CHECK_EQ(img.u32(q::save::kObjTable + 0x7c * 20 + 0x6c),
+             kTestBase + 2u * static_cast<uint32_t>(a.objects().obj(20).tag_cell));
+    q::DriveScene b(*data, 3);
+    q::save::MapBase mb = learned;
+    b.load_game(img, mb);
+    const std::string diff = compare_sessions(a, b, true);
+    if (!diff.empty()) throw qtest::Failure{diff.substr(0, 2000)};
+    for (const Rec& r : recs) CHECK(b.objects().obj(r.slot).think == r.think);
+    // They run again after the load: the drone flies on, the launcher counts down.
+    b.key_down(q::Key::Count);  // (leaves the pause)
+    const int drone_x = b.objects().obj(26).x, drone_y = b.objects().obj(26).y;
+    b.simulate(idle, 1);
+    CHECK(b.objects().obj(26).think == q::Think::Drone);
+    CHECK(b.objects().obj(26).x != drone_x || b.objects().obj(26).y != drone_y);
+    CHECK_EQ(b.objects().obj(25).variant, 25 - 17 - 1);
+    CHECK(b.objects().obj(24).think == q::Think::Spikes);
 }
 
 TEST("save session: QUARANTINE_SAVES: real saves load and re-save unchanged except the D rows") {

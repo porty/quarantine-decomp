@@ -743,9 +743,34 @@ void ObjectSystem::collide_street_objects(GameObject& o) {
         switch (t.cls) {
             case 3: vehicle_vs_vehicle(o, t); return;
             case 4: ped_hit_by_vehicle(o, t); return;
-            // TODO(street objects): class 0 pushables, 5/6/10 hazards (§4.7
-            // table). Nothing of those classes is spawned yet.
-            default: break;
+            case 0:  // a drum: a still one is pushed along the heading, a rolling one bursts
+                if (t.speed == 0) {
+                    play_sound(0x10);
+                    t.lane_dir = o.heading * 16;  // +0x4a, a16
+                    t.hp -= 2;
+                    t.speed = o.speed + 8;
+                    o.speed -= 12;
+                    return;
+                }
+                t.hp = 0;
+                o.hp -= 5;
+                return;
+            case 5:  // a spiked disc blows up and throws the car up
+                t.frame = 0;
+                t.size = static_cast<int16_t>(t.size << 2);
+                t.state = 3;
+                t.think = Think::ExplosionRelease;
+                o.hp -= 5;
+                set_vmode(o, 1, -8);
+                return;
+            case 6:
+            case 10:  // a hanging or balloon bomb blows up
+                t.frame = 0;
+                t.state = 3;
+                t.think = Think::ExplosionRelease;
+                o.hp -= 5;
+                return;
+            default: break;  // classes 1, 2, 7, 8, 9, 99, -1: no reaction, keep looking
         }
     }
 }
